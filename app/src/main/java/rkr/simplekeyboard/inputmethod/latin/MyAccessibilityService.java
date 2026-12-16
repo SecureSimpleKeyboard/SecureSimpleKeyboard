@@ -13,6 +13,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
@@ -55,7 +56,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import android.content.ContextWrapper;
 
@@ -64,6 +67,7 @@ import rkr.simplekeyboard.inputmethod.compat.EditorInfoCompatUtils;
 import rkr.simplekeyboard.inputmethod.compat.PreferenceManagerCompat;
 import rkr.simplekeyboard.inputmethod.keyboard.Key;
 import rkr.simplekeyboard.inputmethod.keyboard.Keyboard;
+import rkr.simplekeyboard.inputmethod.keyboard.KeyboardLayoutSet;
 import rkr.simplekeyboard.inputmethod.keyboard.KeyboardSwitcher;
 import rkr.simplekeyboard.inputmethod.keyboard.MainKeyboardView;
 import rkr.simplekeyboard.inputmethod.latin.define.DebugFlags;
@@ -81,12 +85,8 @@ public class MyAccessibilityService extends AccessibilityService
     private static final long IME_GONE_MILLIS = 250;
     private static final long FAST_POLL_MILLIS = 16;
     private static final long SLOW_POLL_MILLIS = 250;
-    private static final long PENDING_RECHECK_INTERVAL_MILLIS = 50;
-    private static final int PENDING_RECHECK_MAX_TRIES = 10;
     private static final String CHANNEL_ID = "accessibility_keyboard_service";
     private static final int NOTIFICATION_ID = 4711;
-
-    private static final boolean HIDE_SYSTEM_KEYBOARD = false;
 
     private Settings mSettings;
     private KeyboardSwitcher mKeyboardSwitcher;
@@ -137,7 +137,6 @@ public class MyAccessibilityService extends AccessibilityService
     private LinearLayout mInputWrapper;
     private boolean mShown = false;
     private boolean mWindowAdded = false;
-    private boolean mSystemKeyboardHidden = false;
     private WindowManager.LayoutParams mLayoutParams;
 
     private static final class Popup {
@@ -164,16 +163,6 @@ public class MyAccessibilityService extends AccessibilityService
     private NavBarView mNavBg;
     private WindowManager.LayoutParams mNavLp;
     private boolean mNavAdded = false;
-
-    private boolean mPendingStart = false;
-    private boolean mPendingRestarting = false;
-    private int mPendingRecheckTries;
-    private final Runnable mPendingRecheckRunnable = new Runnable() {
-        @Override
-        public void run() {
-            runSafely(() -> recheckPendingStart());
-        }
-    };
 
     private boolean mClosing = false;
     private long mClosingSince;
@@ -204,24 +193,22 @@ public class MyAccessibilityService extends AccessibilityService
 
     @Override
     public int onStartCommand(final Intent intent, final int flags, final int startId) {
-        startForegroundSafely();
+        keepServiceAlive();
         return START_STICKY;
     }
 
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
-        startForegroundSafely();
+        keepServiceAlive();
         mWindowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
 
         mHandler.removeCallbacks(mHideRunnable);
-        mHandler.removeCallbacks(mPendingRecheckRunnable);
         stopImeWatch();
         removeKeyboardWindow();
         mRoot = null;
         mInputWrapper = null;
         mShown = false;
-        mPendingStart = false;
         mClosing = false;
         mAppliedWant = 0;
 
@@ -239,6 +226,8 @@ public class MyAccessibilityService extends AccessibilityService
         AudioAndHapticFeedbackManager.init(this);
 
         loadSettings();
+        mPrefsSnapshot = new HashMap<>(
+                PreferenceManagerCompat.getDeviceSharedPreferences(this).getAll());
 
         try {
             unregisterReceiver(mRingerModeChangeReceiver);
@@ -246,25 +235,20 @@ public class MyAccessibilityService extends AccessibilityService
         }
         final IntentFilter filter = new IntentFilter();
         filter.addAction(AudioManager.RINGER_MODE_CHANGED_ACTION);
-        registerReceiver(mRingerModeChangeReceiver, filter);
 
-        try {
-            getSoftKeyboardController().setShowMode(SHOW_MODE_AUTO);
-            mSystemKeyboardHidden = false;
-        } catch (Throwable t) {}
+        if (Build.VERSION.SDK_INT >= 33) {    
+                registerReceiver(mRingerModeChangeReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {        
+                registerReceiver(mRingerModeChangeReceiver, filter);
+        }    
     }
 
     @Override
     public void onDestroy() {
         setWipeLimit(1);
         mHandler.removeCallbacks(mHideRunnable);
-        mHandler.removeCallbacks(mPendingRecheckRunnable);
         hideKeyboardWindow();
         removeKeyboardWindow();
-        try {
-            getSoftKeyboardController().setShowMode(SHOW_MODE_AUTO);
-        } catch (Throwable ignored) {
-        }
         if (mSettings != null) {
             mSettings.onDestroy();
         }
@@ -279,7 +263,7 @@ public class MyAccessibilityService extends AccessibilityService
     public void onAccessibilityEvent(final AccessibilityEvent event) {
         final int type = event.getEventType();
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            runSafely(() -> {
+            runWorker(() -> {
                 if (mShown) {
                     mHandler.removeCallbacks(mImeWatchRunnable);
                     watchIme();
@@ -293,7 +277,7 @@ public class MyAccessibilityService extends AccessibilityService
             if (src == null || !src.isEditable()) {
                 return;
             }
-            runSafely(this::tryStartFromSession);
+            runWorker(this::tryStartFromSession);
         }
     }
 
@@ -305,11 +289,6 @@ public class MyAccessibilityService extends AccessibilityService
         if (!mConnection.isAvailable() || !isTextEditor(info)) {
             return;
         }
-        final AccessibilityNodeInfo node = findFocusedNode();
-        if (!isSystem(node)) {
-            return;
-        }
-        mPendingStart = false;
         mEditorInfo = info;
         startInputNow(info, false);
     }
@@ -352,23 +331,23 @@ public class MyAccessibilityService extends AccessibilityService
 
         @Override
         public void onStartInput(final EditorInfo attribute, final boolean restarting) {
-            runSafely(() -> handleStartInput(attribute, restarting));
+            runWorker(() -> handleStartInput(attribute, restarting));
         }
 
         @Override
         public void onFinishInput() {
-            runSafely(() -> handleFinishInput());
+            runWorker(() -> handleFinishInput());
         }
 
         @Override
         public void onUpdateSelection(final int oldSelStart, final int oldSelEnd,
                 final int newSelStart, final int newSelEnd,
                 final int candidatesStart, final int candidatesEnd) {
-            runSafely(() -> handleUpdateSelection(newSelStart, newSelEnd));
+            runWorker(() -> handleUpdateSelection(newSelStart, newSelEnd));
         }
     }
 
-    private void runSafely(final Runnable r) {
+    private void runWorker(final Runnable r) {
         final Runnable guarded = () -> {
             try {
                 r.run();
@@ -381,18 +360,6 @@ public class MyAccessibilityService extends AccessibilityService
         } else {
             mHandler.post(guarded);
         }
-    }
-
-    private void setSystemKeyboardHidden(final boolean hidden) {
-        if (mSystemKeyboardHidden == hidden) {
-            return;
-        }
-        try {
-            final boolean ok = getSoftKeyboardController().setShowMode(hidden ? SHOW_MODE_HIDDEN : SHOW_MODE_AUTO);
-            if (ok) {
-                mSystemKeyboardHidden = hidden;
-            }
-        } catch (Throwable t) {}
     }
 
     private void clearPressedHighlight(final int code) {
@@ -494,11 +461,11 @@ public class MyAccessibilityService extends AccessibilityService
                 return;
             }
             MyAccessibilityService.this.mHandler.post(
-                    () -> runSafely(() -> clearPressedHighlight(primaryCode)));
+                    () -> runWorker(() -> clearPressedHighlight(primaryCode)));
         }
     }
 
-    private void startForegroundSafely() {
+    private void keepServiceAlive() {
         try {
             final NotificationManager nm = getSystemService(NotificationManager.class);
             final NotificationChannel channel = new NotificationChannel(CHANNEL_ID, getString(R.string.english_ime_name), NotificationManager.IMPORTANCE_MIN);
@@ -838,7 +805,7 @@ public class MyAccessibilityService extends AccessibilityService
         if (!mShown || mClosing) {
             return;
         }
-        if (!HIDE_SYSTEM_KEYBOARD && findImeBounds() != null) {
+        if (findImeBounds() != null) {
             mClosing = true;
             mClosingSince = SystemClock.uptimeMillis();
             performGlobalAction(GLOBAL_ACTION_BACK);
@@ -1060,7 +1027,7 @@ public class MyAccessibilityService extends AccessibilityService
         if (mInputWrapper == null || !mShown) {
             return;
         }
-        mInputWrapper.post(() -> runSafely(() -> {
+        mInputWrapper.post(() -> runWorker(() -> {
             if (mInputWrapper == null || !mShown) {
                 return;
             }
@@ -1120,7 +1087,7 @@ public class MyAccessibilityService extends AccessibilityService
     }
 
     private int savedStretch() {
-        final int saved = HIDE_SYSTEM_KEYBOARD ? 0 : getSavedWant();
+        final int saved = getSavedWant();
         return saved > 0 ? saved + extraMarginPx() : 0;
     }
 
@@ -1148,16 +1115,6 @@ public class MyAccessibilityService extends AccessibilityService
         if (!mShown) {
             return;
         }
-        final AccessibilityNodeInfo node = findFocusedNode();
-        if (!isSystem(node)) {
-            hideKeyboardWindow();
-            return;
-        }
-        if (HIDE_SYSTEM_KEYBOARD) {
-            mHandler.postDelayed(mImeWatchRunnable, SLOW_POLL_MILLIS);
-            return;
-        }
-
         final long now = SystemClock.uptimeMillis();
         final Rect ime = findImeBounds();
 
@@ -1242,6 +1199,26 @@ public class MyAccessibilityService extends AccessibilityService
         mShown = false;
     }
 
+    private Map<String, ?> mPrefsSnapshot;
+
+    /**
+     * The service lives in its own process, so changes made in the settings activity do not reach
+     * it through OnSharedPreferenceChangeListener, and the parsed list of enabled languages is
+     * cached in memory. Re-read the preferences and drop the caches when they changed.
+     * @return whether the preferences changed since the last check.
+     */
+    private boolean refreshFromPrefs() {
+        final Map<String, ?> now = new HashMap<>(
+                PreferenceManagerCompat.getDeviceSharedPreferences(this).getAll());
+        if (now.equals(mPrefsSnapshot)) {
+            return false;
+        }
+        mPrefsSnapshot = now;
+        mRichImm.reloadSubtypes(this);
+        KeyboardLayoutSet.onKeyboardThemeChanged();
+        return true;
+    }
+
     private void loadSettings() {
         mLocale = mRichImm.getCurrentSubtype().getLocaleObject();
         final InputAttributes inputAttributes = new InputAttributes(mEditorInfo, false);
@@ -1261,49 +1238,20 @@ public class MyAccessibilityService extends AccessibilityService
     private void handleStartInput(final EditorInfo editorInfo, final boolean restarting) {
         mEditorInfo = editorInfo;
         mHandler.removeCallbacks(mHideRunnable);
-        mHandler.removeCallbacks(mPendingRecheckRunnable);
 
         if (!isTextEditor(editorInfo)) {
-            mPendingStart = false;
             handleFinishInput();
             return;
         }
 
-        final AccessibilityNodeInfo node = findFocusedNode();
-        if (isSystem(node)) {
-            mPendingStart = false;
-            startInputNow(editorInfo, restarting);
-        } else {
-            mPendingStart = true;
-            mPendingRestarting = restarting;
-            setSystemKeyboardHidden(false);
-            mHandler.postDelayed(mHideRunnable, HIDE_DELAY_MILLIS);
-            mPendingRecheckTries = 0;
-            mHandler.postDelayed(mPendingRecheckRunnable, PENDING_RECHECK_INTERVAL_MILLIS);
-        }
-    }
-
-    private void recheckPendingStart() {
-        if (!mPendingStart || mEditorInfo == null) {
-            return;
-        }
-        final AccessibilityNodeInfo node = findFocusedNode();
-        if (isSystem(node)) {
-            mPendingStart = false;
-            startInputNow(mEditorInfo, false);
-            return;
-        }
-        mPendingRecheckTries++;
-        if (mPendingRecheckTries < PENDING_RECHECK_MAX_TRIES) {
-            mHandler.postDelayed(mPendingRecheckRunnable, PENDING_RECHECK_INTERVAL_MILLIS);
-        }
+        startInputNow(editorInfo, restarting);
     }
 
     private void startInputNow(final EditorInfo editorInfo, final boolean restarting) {
         if (editorInfo == null) {
             return;
         }
-        mHandler.removeCallbacks(mPendingRecheckRunnable);
+        final boolean prefsChanged = refreshFromPrefs();
         if (!restarting) {
             final Locale primaryHintLocale = EditorInfoCompatUtils.getPrimaryHintLocale(editorInfo);
             if (primaryHintLocale != null) {
@@ -1311,7 +1259,6 @@ public class MyAccessibilityService extends AccessibilityService
             }
         }
 
-        setSystemKeyboardHidden(HIDE_SYSTEM_KEYBOARD);
         prepareWindow();
         if (!mWindowAdded) {
             return;
@@ -1325,7 +1272,7 @@ public class MyAccessibilityService extends AccessibilityService
         }
 
         final boolean inputTypeChanged = !currentSettingsValues.isSameInputType(editorInfo);
-        final boolean isDifferentTextField = !restarting || inputTypeChanged;
+        final boolean isDifferentTextField = !restarting || inputTypeChanged || prefsChanged;
 
         mInputLogic.startInput();
         mInputLogic.mConnection.reloadTextCache(editorInfo, restarting);
@@ -1353,26 +1300,31 @@ public class MyAccessibilityService extends AccessibilityService
             revealWindow();
         }
         startImeWatch();
-    }
 
-    private AccessibilityNodeInfo findFocusedNode() {
-        try {
-            final AccessibilityNodeInfo root = getRootInActiveWindow();
-            return root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-        } catch (Throwable t) {
-            return null;
+        if (!isSystemField(editorInfo)) {
+            hideKeyboardWindow();
         }
     }
 
-    private boolean isSystem(final AccessibilityNodeInfo node) {
-        if (node == null || node.getPackageName() == null || !node.isPassword()) {
-            return false;
-        }
+    private boolean isSystemField(final EditorInfo info) {
         try {
-            final ApplicationInfo appinfo = getPackageManager()
-                    .getApplicationInfo(node.getPackageName().toString(), 0);
-            return (appinfo.flags & (ApplicationInfo.FLAG_SYSTEM
-                    | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
+            final String pkg = info.packageName;
+            if (getPackageManager().checkSignatures("android", pkg) != PackageManager.SIGNATURE_MATCH) return false;
+
+            boolean isMultiline = (info.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
+            boolean isDoneField = (info.imeOptions & EditorInfo.IME_MASK_ACTION) == EditorInfo.IME_ACTION_DONE;
+            boolean isNextField = (info.imeOptions & EditorInfo.IME_MASK_ACTION) == EditorInfo.IME_ACTION_NEXT;
+            boolean hasAutoCorrect = (info.inputType & InputType.TYPE_TEXT_FLAG_AUTO_CORRECT) != 0;
+
+            int inputClass = info.inputType & InputType.TYPE_MASK_CLASS;
+            int variation = info.inputType & InputType.TYPE_MASK_VARIATION;
+            boolean isNotScreenPass = variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS || variation == InputType.TYPE_TEXT_VARIATION_URI || inputClass == InputType.TYPE_CLASS_PHONE || inputClass == InputType.TYPE_CLASS_DATETIME || variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || variation == InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE || variation == InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE || variation == InputType.TYPE_TEXT_VARIATION_FILTER;
+
+            int flags = getApplicationContext().getPackageManager().getApplicationInfo(info.packageName, 0).flags;
+            int systemMask = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP;
+            boolean isSystem = (flags & systemMask) != 0;
+
+            return isSystem && !hasAutoCorrect && !isMultiline && !isNotScreenPass && (isDoneField || isNextField);
         } catch (Throwable e) {
             return false;
         }
@@ -1384,8 +1336,6 @@ public class MyAccessibilityService extends AccessibilityService
 
     private void handleFinishInput() {
         setWipeLimit(1);
-        mPendingStart = false;
-        mHandler.removeCallbacks(mPendingRecheckRunnable);
         mInputLogic.clearCaches();
         mRichImm.resetSubtypeCycleOrder();
         final MainKeyboardView mainKeyboardView = mKeyboardSwitcher.getMainKeyboardView();
@@ -1397,14 +1347,6 @@ public class MyAccessibilityService extends AccessibilityService
     }
 
     private void handleUpdateSelection(final int newSelStart, final int newSelEnd) {
-        if (mPendingStart && mEditorInfo != null) {
-            final AccessibilityNodeInfo node = findFocusedNode();
-            if (isSystem(node)) {
-                mPendingStart = false;
-                startInputNow(mEditorInfo, mPendingRestarting);
-                return;
-            }
-        }
         final MainKeyboardView keyboardView = mKeyboardSwitcher.getMainKeyboardView();
         if (keyboardView != null && keyboardView.isInCursorMove()) {
             return;
@@ -1419,7 +1361,7 @@ public class MyAccessibilityService extends AccessibilityService
 
     @Override
     public void onCurrentSubtypeChanged() {
-        runSafely(() -> {
+        runWorker(() -> {
             mInputLogic.onSubtypeChanged();
             loadKeyboard();
             refreshStretch(mAppliedWant);
