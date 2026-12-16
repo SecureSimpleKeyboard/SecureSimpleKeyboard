@@ -285,7 +285,12 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         // Register to receive ringer mode change.
         final IntentFilter filter = new IntentFilter();
         filter.addAction(AudioManager.RINGER_MODE_CHANGED_ACTION);
-        registerReceiver(mRingerModeChangeReceiver, filter);
+
+		if (Build.VERSION.SDK_INT >= 33) {    
+                registerReceiver(mRingerModeChangeReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {        
+                registerReceiver(mRingerModeChangeReceiver, filter);
+        }    
     }
 
     private void loadSettings() {
