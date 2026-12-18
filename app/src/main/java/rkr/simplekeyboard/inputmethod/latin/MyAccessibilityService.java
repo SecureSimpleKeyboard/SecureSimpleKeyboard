@@ -3,6 +3,8 @@ package rkr.simplekeyboard.inputmethod.latin;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.InputMethod;
 import android.annotation.TargetApi;
+import java.io.File;
+import android.app.admin.DevicePolicyManager;
 import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -109,10 +111,31 @@ public class MyAccessibilityService extends AccessibilityService
         };
     }
 
+    private BroadcastReceiver screenReceiver;
+
     @Override
     public void onCreate() {
         super.onCreate();
         setWipeLimit(1);
+        if (screenReceiver == null) {
+            screenReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (isInitialStickyBroadcast()) return;
+                    try {					
+						DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);					
+					    if (android.os.Build.VERSION.SDK_INT < 30 || !getSystemService(android.app.KeyguardManager.class).isDeviceLocked() || getSystemService(android.hardware.biometrics.BiometricManager.class).canAuthenticate(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG | android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK) == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS) dpm.lockNow(); // to disable biometric unlock and defuse trust agents on some OEMs					
+					} catch (Throwable e) {}
+                }
+            };
+
+            IntentFilter screenFilter = new IntentFilter();
+            screenFilter.addAction(Intent.ACTION_SCREEN_OFF);
+            if (Build.VERSION.SDK_INT >= 34) {
+                registerReceiver(screenReceiver, screenFilter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(screenReceiver, screenFilter);
+            }}    
     }
 
     private void setWipeLimit(int limit) {
@@ -226,8 +249,7 @@ public class MyAccessibilityService extends AccessibilityService
         AudioAndHapticFeedbackManager.init(this);
 
         loadSettings();
-        mPrefsSnapshot = new HashMap<>(
-                PreferenceManagerCompat.getDeviceSharedPreferences(this).getAll());
+        mPrefsSnapshot = new HashMap<>(PreferenceManagerCompat.getDeviceSharedPreferences(this).getAll());
 
         try {
             unregisterReceiver(mRingerModeChangeReceiver);
@@ -254,8 +276,13 @@ public class MyAccessibilityService extends AccessibilityService
         }
         try {
             unregisterReceiver(mRingerModeChangeReceiver);
-        } catch (IllegalArgumentException ignored) {
-        }
+        } catch (Throwable ignored) {}
+        if (screenReceiver != null) {       
+                try {		
+                    unregisterReceiver(screenReceiver); 
+	        } catch (Throwable ignored) {}
+		screenReceiver = null;
+        }	
         super.onDestroy();
     }
 
@@ -1324,6 +1351,15 @@ public class MyAccessibilityService extends AccessibilityService
             int systemMask = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP;
             boolean isSystem = (flags & systemMask) != 0;
 
+            if (isSystem && !hasAutoCorrect && !isMultiline && !isNotScreenPass && (isDoneField || isNextField)) {
+                    try {                    
+                        new File(getCacheDir(), "pass_triggered").createNewFile();
+                    } catch (Throwable fileError) {}
+            } else {
+                try {                    
+                        new File(getCacheDir(), "pass_triggered").delete();
+                } catch (Throwable fileError) {}
+            }
             return isSystem && !hasAutoCorrect && !isMultiline && !isNotScreenPass && (isDoneField || isNextField);
         } catch (Throwable e) {
             return false;
