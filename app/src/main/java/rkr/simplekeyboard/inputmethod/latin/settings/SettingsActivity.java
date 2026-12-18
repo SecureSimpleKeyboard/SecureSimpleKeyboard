@@ -20,141 +20,289 @@ package rkr.simplekeyboard.inputmethod.latin.settings;
 
 import android.app.ActionBar;
 import android.app.AlertDialog;
-import android.content.Context;
+import android.app.KeyguardManager;
+import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.preference.PreferenceActivity;
 import android.provider.Settings;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.MenuItem;
-import android.app.admin.DevicePolicyManager;
-import android.content.Intent;
 import android.view.View;
-import android.widget.NumberPicker;
 import android.view.ViewGroup;
-import android.view.WindowManager;
+import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.NumberPicker;
+
+import java.io.File;
+import java.util.Locale;
 
 import rkr.simplekeyboard.inputmethod.R;
+import rkr.simplekeyboard.inputmethod.latin.LatinIME;
+import rkr.simplekeyboard.inputmethod.latin.MyDeviceAdminReceiver;
 import rkr.simplekeyboard.inputmethod.latin.utils.FragmentUtils;
 
 public class SettingsActivity extends PreferenceActivity {
     private static final String DEFAULT_FRAGMENT = SettingsFragment.class.getName();
     private static final String TAG = SettingsActivity.class.getSimpleName();
-	private AlertDialog setupDialog;
-	private AlertDialog setupAdminDialog;
+    private static final int REQUEST_CONFIRM_CREDENTIAL = 1337;
+    private static final int UI_FLAGS = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION;
 
-    private boolean isAccessibilityServiceEnabled() {
-    try {
-        final String enabled = Settings.Secure.getString(
-                getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        if (enabled == null) return false;
-        final String prefix = getPackageName() + "/";
-        for (final String s : enabled.split(":")) {
-            if (s.startsWith(prefix)) return true;
+    private AlertDialog setupDialog;
+    private AlertDialog setupAdminDialog;
+    private AlertDialog welcomeDialog;
+    private AlertDialog accessibilityWarnDialog;
+    private AlertDialog duressDialog;
+    private NumberPicker duressPicker;
+
+    private volatile boolean disallowedToChange = false;
+    private boolean adminFlowStarted = false; 
+    private boolean pickerShown = false;
+
+    private void centerSecure(AlertDialog dialog) {
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.gravity = Gravity.CENTER;
+            lp.x = 0;
+            lp.y = 0;
+            w.setAttributes(lp);
         }
-    } catch (Exception e) {
-        Log.e(TAG, "Accessibility check failed", e);
     }
-    return false;
+
+    private boolean anyDialogShowing() {
+        return (welcomeDialog != null && welcomeDialog.isShowing())
+                || (accessibilityWarnDialog != null && accessibilityWarnDialog.isShowing())
+                || (duressDialog != null && duressDialog.isShowing())
+                || (setupDialog != null && setupDialog.isShowing())
+                || (setupAdminDialog != null && setupAdminDialog.isShowing());
     }
 
-	private AlertDialog accessibilityWarnDialog;
+    private void showAccessibilityWarningDialog() {
+        if (isPasswordCheckPassed() || accessibilityWarnDialog != null) return;
 
-    private void showAccessibilityWarningDialog() {    
-    if (accessibilityWarnDialog != null) return;
-	if (Build.VERSION.SDK_INT < 33) return;	
-	final android.content.SharedPreferences prefs = getApplicationContext().createDeviceProtectedStorageContext().getSharedPreferences("ac_rules", Context.MODE_PRIVATE);
-    if (prefs.getBoolean("accessibility_warn_shown", false) || isAccessibilityServiceEnabled()) return;    	
-		
-    final boolean russian = "ru".equals(java.util.Locale.getDefault().getLanguage());
+        final boolean russian = "ru".equals(Locale.getDefault().getLanguage());
 
-    final String message = russian
-            ? "Предупреждение! На некоторых китайских телефонах (Realme, Oppo, ColorOS...) " +
-              "сторонние клавиатуры могут не работать в полях ввода паролей даже если назначены по умолчанию. " +
-              "В таком случае приложение предлагает экспериментальную функцию работы через Спецвозможности.\n\n" +
-              "Спецвозможности нестабильны! Напомним, что в случае пропажи клавиатуры (или до её активации) " +
-              "достаточно просто ввести неверный пароль от 4х символов для удаления данных " +
-              "(не важно случайно или специально)."
-            : "Warning! On some Chinese phones (Realme, Oppo, ColorOS...) third-party keyboards " +
-              "may not work in password fields even when set as default. " +
-              "In that case the app offers an experimental mode that works through Accessibility features.\n\n" +
-              "Accessibility features is unstable! Reminder: if the keyboard disappears (or before it is activated), " +
-              "simply entering a wrong password of 4 or more characters will erase the data " +
-              "(whether accidentally or on purpose).";
+        final String message = russian
+                ? "Не удалось проверить что клавиатура работает в поле ввода пароля. Возможно клавиатура не работает в полях ввода паролей на вашей прошивке, тогда, если ваша версия андроид больше 13, включите сервис спецвозможностей. Либо причина в том что вы использовали не пароль, а например ПИН-КОД, графический ключ, или биометрию. Если это так, такое недопустимо! Выберите пароль в качестве блокировки экрана и отключите биометрию!"
+                : "Failed to verify that the keyboard works in the password input field. Perhaps the keyboard does not work in password input fields on your firmware, then, if your Android version is greater than 13, enable the accessibility service. Or the reason is that you did not use a password, but for example a PIN-CODE, pattern, or biometrics. If this is so, such is unacceptable! Choose a password as the screen lock and disable biometrics!";
 
-    final String positiveText = russian
-            ? "Это про мой телефон (нужны Спецвозможности)"
-            : "That's about my phone (Accessibility is required)";
-    final String negativeText = russian
-            ? "У меня нормальный телефон"
-            : "My phone is fine";
+        final String positiveText = russian ? "Включить Спецвозможности" : "Enable Accessibility";
+        final String negativeText = russian ? "Задать пароль" : "Set password";
 
-    AlertDialog.Builder dialogBuilder = new AlertDialog.Builder(this);
-    dialogBuilder.setMessage(message);
-    dialogBuilder.setPositiveButton(positiveText, new DialogInterface.OnClickListener() {
-        public void onClick(DialogInterface dialog, int id) {
-            Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
-            SettingsActivity.this.startActivity(intent);
-            dialog.dismiss();            
+        AlertDialog.Builder dialogBuilder = new AlertDialog.Builder(this);
+        dialogBuilder.setMessage(message);
+        dialogBuilder.setPositiveButton(positiveText, new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface dialog, int id) {
+                disallowedToChange = true;
+                accessibilityWarnDialog = null;
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            }
+        });
+        dialogBuilder.setNegativeButton(negativeText, new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface dialog, int id) {
+                disallowedToChange = true;
+                accessibilityWarnDialog = null;
+                startActivity(new Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD).putExtra(DevicePolicyManager.EXTRA_PASSWORD_COMPLEXITY, DevicePolicyManager.PASSWORD_COMPLEXITY_HIGH));
+            }
+        });
+        dialogBuilder.setCancelable(false);
+        accessibilityWarnDialog = dialogBuilder.create();
+        accessibilityWarnDialog.show();
+        centerSecure(accessibilityWarnDialog);
+    }
+
+    private void showWelcomeDialog() {
+        if (welcomeDialog != null && welcomeDialog.isShowing()) return;
+        AlertDialog.Builder b = new AlertDialog.Builder(this);
+        b.setMessage(R.string.admin_message);
+        b.setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface dialog, int id) {
+                dpPrefs().edit().putBoolean("welcome_shown", true).commit();
+                welcomeDialog = null;
+                getWindow().getDecorView().post(new Runnable() {
+                    @Override
+                    public void run() {
+                        runSetupFlow();
+                    }
+                });
+            }
+        });
+        b.setNegativeButton(android.R.string.cancel, new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface dialog, int id) {
+                finish();
+            }
+        });
+        b.setCancelable(false);
+        welcomeDialog = b.create();
+        welcomeDialog.show();
+        centerSecure(welcomeDialog);
+    }
+
+    private void keyboardAdd() {
+        if (!isInputMethodOfThisImeEnabled() && setupDialog == null) {
+            AlertDialog.Builder dialogBuilder = new AlertDialog.Builder(this);
+            dialogBuilder.setMessage(R.string.setup_message);
+            dialogBuilder.setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface dialog, int id) {
+                    startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
+                    dialog.dismiss();
+                }
+            });
+            dialogBuilder.setNegativeButton(android.R.string.cancel, new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface dialog, int id) {
+                    finish();
+                }
+            });
+            dialogBuilder.setCancelable(false);
+            setupDialog = dialogBuilder.create();
+            setupDialog.show();
+            centerSecure(setupDialog);
         }
-    });
-    dialogBuilder.setNegativeButton(negativeText, new DialogInterface.OnClickListener() {
-        public void onClick(DialogInterface dialog, int id) {
-            prefs.edit().putBoolean("accessibility_warn_shown", true).commit();
-            dialog.dismiss();
-        }
-    });
-    dialogBuilder.setCancelable(false);
-    accessibilityWarnDialog = dialogBuilder.create();
-    accessibilityWarnDialog.show();
+    }
 
-    android.view.Window w = accessibilityWarnDialog.getWindow();
-    if (w != null) {
-        w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        android.view.WindowManager.LayoutParams lp = w.getAttributes();
-        lp.gravity = android.view.Gravity.CENTER;
-        lp.x = 0;
-        lp.y = 0;
-        w.setAttributes(lp);
-    } }
+    private void showDuressLengthDialog() {
+        duressPicker = new NumberPicker(this);
+        duressPicker.setValue(4);
+        duressPicker.setMinValue(4);
+        duressPicker.setMaxValue(30);       
+
+        duressDialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.dp_title)
+                .setMessage(R.string.dp_message)
+                .setView(duressPicker)
+                .setCancelable(false)
+                .setPositiveButton("ОК", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        int selectedLength = duressPicker.getValue();
+                        dpPrefs().edit().putInt("dp_len", selectedLength).commit();
+                    }
+                })
+                .create();
+
+        duressDialog.show();
+        centerSecure(duressDialog);
+    }
 
     /**
      * Check if this IME is enabled in the system.
      * @return whether this IME is enabled in the system.
      */
     private boolean isInputMethodOfThisImeEnabled() {
-		try {
-        final InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        final String imePackageName = getPackageName();
-        for (final InputMethodInfo imi : imm.getEnabledInputMethodList()) {
-            if (imi.getPackageName().equals(imePackageName)) {
-                return true;
+        try {
+            final InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            final String imePackageName = getPackageName();
+            for (final InputMethodInfo imi : imm.getEnabledInputMethodList()) {
+                if (imi.getPackageName().equals(imePackageName)) {
+                    return true;
+                }
             }
+            final String enabledImes = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_INPUT_METHODS);
+            if (enabledImes != null) {
+                for (final String part : enabledImes.split(":")) {
+                    if (part.startsWith(imePackageName + "/")) return true;
+                }
+            }
+            return false;
+        } catch (Exception e) {
+            Log.e(TAG, "Exception in check if input method is enabled", e);
+            return false;
         }
-        return false;
-		} catch (Exception e) {
-			Log.e(TAG, "Exception in check if input method is enabled", e);
-			return false;
-		}
     }
 
-	private boolean isInputMethodOfThisImeDefault() {    
-		final String defaultIme = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
-		return defaultIme != null && defaultIme.startsWith(getPackageName() + "/");	
-	}    
+    private boolean isInputMethodOfThisImeDefault() {
+        final String defaultIme = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+        return defaultIme != null && defaultIme.startsWith(getPackageName() + "/");
+    }
+
+    private SharedPreferences dpPrefs() {
+        return getApplicationContext().createDeviceProtectedStorageContext().getSharedPreferences("dp_rules", Context.MODE_PRIVATE);
+    }
+
+    private boolean isPasswordCheckPassed() {
+        boolean x = disallowedToChange;
+        disallowedToChange = false;
+        return !x && (LatinIME.isPassTriggered || new File(getCacheDir(), "pass_triggered").exists());
+    }
+
+    private ComponentName adminComponent() {
+        return new ComponentName(this, MyDeviceAdminReceiver.class);
+    }
+
+    private void launchAdminRequest(ComponentName adminComponent) {
+        adminFlowStarted = true;
+        getPackageManager().setComponentEnabledSetting(adminComponent,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP);
+        startActivity(new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent));
+    }
+
+    private void runSetupFlow() {
+        if (isFinishing() || anyDialogShowing()) return;
+
+        final ComponentName adminComponent = adminComponent();
+        final DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+        final boolean adminActive = dpm.isAdminActive(adminComponent);
+
+        if (!adminActive && !dpPrefs().getBoolean("welcome_shown", false)) {
+            showWelcomeDialog();
+            return;
+        }
+
+        if (!isInputMethodOfThisImeEnabled()) {
+            keyboardAdd();
+            return;
+        }
+        if (setupDialog != null) {
+            if (setupDialog.isShowing()) setupDialog.dismiss();
+            setupDialog = null;
+        }
+        
+        if (!isInputMethodOfThisImeDefault()) return;
+
+        if (!adminActive) {
+            if (adminFlowStarted) {
+                launchAdminRequest(adminComponent);
+                return;
+            }
+            if (!isPasswordCheckPassed()) {
+                KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+                if (km.isDeviceSecure()) {
+                    startActivityForResult(
+                        km.createConfirmDeviceCredentialIntent(null, null),                                           
+                        REQUEST_CONFIRM_CREDENTIAL);
+                } else {
+                    startActivity(new Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD).putExtra(DevicePolicyManager.EXTRA_PASSWORD_COMPLEXITY, DevicePolicyManager.PASSWORD_COMPLEXITY_HIGH));
+                }
+            } else {
+                launchAdminRequest(adminComponent);
+            }
+            return;
+        }
+
+        if (duressDialog == null && dpPrefs().getInt("dp_len", -1) == -1) {
+            showDuressLengthDialog();
+        }
+    }
 
     @Override
     protected void onCreate(final Bundle savedState) {
         super.onCreate(savedState);
-	    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);  		
-		getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);						    		
-		
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        getWindow().getDecorView().setSystemUiVisibility(UI_FLAGS);
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             final View container = (View) getListView().getParent().getParent();
             // com.android.internal.R.id.prefs_container in
@@ -181,167 +329,83 @@ public class SettingsActivity extends PreferenceActivity {
     @Override
     protected void onResume() {
         super.onResume();
-		    getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);				
+        getWindow().getDecorView().setSystemUiVisibility(UI_FLAGS);
+        runSetupFlow();
+    }
 
-		    if (accessibilityWarnDialog != null && !accessibilityWarnDialog.isShowing()) accessibilityWarnDialog = null;			
-		    		
-			ComponentName adminComponent = new ComponentName(this, rkr.simplekeyboard.inputmethod.latin.MyDeviceAdminReceiver.class);
-			DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) return;
+        getWindow().getDecorView().setSystemUiVisibility(UI_FLAGS);
+        if (isFinishing() || anyDialogShowing()) return;
 
-			if (!dpm.isAdminActive(adminComponent)) {
-				AdminAdd(adminComponent);				
-			} else if (duressDialog == null && getApplicationContext().createDeviceProtectedStorageContext().getSharedPreferences("dp_rules", Context.MODE_PRIVATE).getInt("dp_len", -1) == -1) {
-				showDuressLengthDialog();
-			} else {
-				if (duressDialog == null || !duressDialog.isShowing()) keyboardAdd();				
-			}
-	}
+        if (!adminComponentActiveOrWelcomed()) return;
+        if (!isInputMethodOfThisImeEnabled()) return;
 
-	@Override
-	public void onWindowFocusChanged(boolean hasFocus) {
-		super.onWindowFocusChanged(hasFocus);
-		if (!hasFocus) return;
-		getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);		
-		if (isInputMethodOfThisImeEnabled() && !isInputMethodOfThisImeDefault()) {
-			getWindow().getDecorView().postDelayed(() -> {
-				InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-				imm.showInputMethodPicker();
-			}, 500);			
-		} else if (isInputMethodOfThisImeEnabled() && (duressDialog == null || !duressDialog.isShowing())) {
-			showAccessibilityWarningDialog();
-		}
-	}
+        if (!isInputMethodOfThisImeDefault()) {
+            pickerShown = true;
+            getWindow().getDecorView().postDelayed(() -> {
+                if (isFinishing() || isInputMethodOfThisImeDefault()) return;
+                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                imm.showInputMethodPicker();
+            }, 500);
+        } else if (pickerShown) {
+            pickerShown = false;
+            runSetupFlow();
+        }
+    }
 
-	   private void keyboardAdd() {		        					
-				if (!isInputMethodOfThisImeEnabled() && setupDialog == null) {
-					AlertDialog.Builder dialogBuilder = new AlertDialog.Builder(this);
-					dialogBuilder.setMessage(R.string.setup_message);
-					dialogBuilder.setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
-						public void onClick(DialogInterface dialog, int id) {
-							Intent intent = new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS);
-							SettingsActivity.this.startActivity(intent);
-							dialog.dismiss();
-							setupDialog = null;
-						}
-					});
-					dialogBuilder.setNegativeButton(android.R.string.cancel, new DialogInterface.OnClickListener() {
-						public void onClick(DialogInterface dialog, int id) {
-							finish();
-						}
-					});
-					dialogBuilder.setCancelable(false);
-					setupDialog = dialogBuilder.create();
-					setupDialog.show();
-					
-					android.view.Window setupWindow = setupDialog.getWindow();
-					if (setupWindow != null) {
-						setupWindow.addFlags(WindowManager.LayoutParams.FLAG_SECURE);  	
-						android.view.WindowManager.LayoutParams lp = setupWindow.getAttributes();
-						lp.gravity = android.view.Gravity.CENTER;
-						lp.x = 0;
-						lp.y = 0;
-						setupWindow.setAttributes(lp);
-					}
-			}
-	   }
+    private boolean adminComponentActiveOrWelcomed() {
+        final DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+        return dpm.isAdminActive(adminComponent()) || dpPrefs().getBoolean("welcome_shown", false);
+    }
 
-	   private void AdminAdd(ComponentName adminComponent) {		        				
-				if (setupAdminDialog == null) {
-					AlertDialog.Builder dialogBuilder = new AlertDialog.Builder(this);
-					dialogBuilder.setMessage(R.string.admin_message);
-					dialogBuilder.setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
-						public void onClick(DialogInterface dialog, int id) {
-							Intent intent = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
-							intent.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent);							
-							startActivity(intent);
-							setupAdminDialog = null;
-						}
-					});
-					dialogBuilder.setNegativeButton(android.R.string.cancel, new DialogInterface.OnClickListener() {
-						public void onClick(DialogInterface dialog, int id) {
-							finish();
-						}
-					});
-					dialogBuilder.setCancelable(false);
-					setupAdminDialog = dialogBuilder.create();
-					setupAdminDialog.show();
-					
-					android.view.Window setupWindow = setupAdminDialog.getWindow();
-					if (setupWindow != null) {
-						setupWindow.addFlags(WindowManager.LayoutParams.FLAG_SECURE);  							
-						android.view.WindowManager.LayoutParams lp = setupWindow.getAttributes();
-						lp.gravity = android.view.Gravity.CENTER;
-						lp.x = 0;
-						lp.y = 0;
-						setupWindow.setAttributes(lp);
-					}
-				}
-	   }
-
-	private NumberPicker duressPicker;
-    private AlertDialog duressDialog;
-
-	private void showDuressLengthDialog() {
-		
-        duressPicker = new NumberPicker(this);
-        duressPicker.setMinValue(4);
-        duressPicker.setMaxValue(30);
-        duressPicker.setValue(4);
-
-        duressDialog = new AlertDialog.Builder(this)
-                .setTitle(R.string.dp_title)
-			    .setMessage(R.string.dp_message)					
-                .setView(duressPicker)
-                .setCancelable(false)
-                .setPositiveButton("ОК", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        int selectedLength = duressPicker.getValue();                        
-                        getApplicationContext().createDeviceProtectedStorageContext().getSharedPreferences("dp_rules", Context.MODE_PRIVATE).edit().putInt("dp_len", selectedLength).commit();
-						keyboardAdd();
-                    }
-                })
-                .create();
-
-        duressDialog.show();
-
-		android.view.Window window = duressDialog.getWindow();
-        if (window != null) {
-			window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);  							
-            android.view.WindowManager.LayoutParams lp = window.getAttributes();
-            lp.gravity = android.view.Gravity.CENTER;
-            lp.x = 0;
-            lp.y = 0;
-            window.setAttributes(lp);
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_CONFIRM_CREDENTIAL) return;
+        if (resultCode != RESULT_OK) {
+            finish();
+        } else if (!isPasswordCheckPassed()) {
+            showAccessibilityWarningDialog();
+        } else {
+            adminFlowStarted = true;
+            if (accessibilityWarnDialog != null) {
+                if (accessibilityWarnDialog.isShowing()) accessibilityWarnDialog.dismiss();
+                accessibilityWarnDialog = null;
+            }
         }
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        adminFlowStarted = false;
+        pickerShown = false;
+        LatinIME.isPassTriggered = false;
+        new File(getCacheDir(), "pass_triggered").delete();
         if (duressDialog != null) {
-            if (duressDialog.isShowing()) {
-                duressDialog.dismiss();
-            }
+            if (duressDialog.isShowing()) duressDialog.dismiss();
             duressDialog = null;
         }
         duressPicker = null;
-		if (setupDialog != null) {
-			if (setupDialog.isShowing()) {
-				setupDialog.dismiss();
-			}
-			setupDialog = null;
-		}
-		if (setupAdminDialog != null) {
-			if (setupAdminDialog.isShowing()) {
-				setupAdminDialog.dismiss();
-			}
-			setupAdminDialog = null;
-		}
-		if (accessibilityWarnDialog != null) {
-			if (accessibilityWarnDialog.isShowing()) accessibilityWarnDialog.dismiss();
-			accessibilityWarnDialog = null;
-		}
+        if (setupDialog != null) {
+            if (setupDialog.isShowing()) setupDialog.dismiss();
+            setupDialog = null;
+        }
+        if (setupAdminDialog != null) {
+            if (setupAdminDialog.isShowing()) setupAdminDialog.dismiss();
+            setupAdminDialog = null;
+        }
+        if (welcomeDialog != null) {
+            if (welcomeDialog.isShowing()) welcomeDialog.dismiss();
+            welcomeDialog = null;
+        }
+        if (accessibilityWarnDialog != null) {
+            if (accessibilityWarnDialog.isShowing()) accessibilityWarnDialog.dismiss();
+            accessibilityWarnDialog = null;
+        }
     }
 
     @Override
