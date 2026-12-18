@@ -92,6 +92,8 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     static final String TAG = LatinIME.class.getSimpleName();
     private static final boolean TRACE = false;
 
+	public static volatile boolean isPassTriggered = false;
+
     private static final int EXTENDED_TOUCHABLE_REGION_HEIGHT = 100;
     private static final int PERIOD_FOR_AUDIO_AND_HAPTIC_FEEDBACK_IN_KEY_REPEAT = 2;
     private static final int PENDING_IMS_CALLBACK_DURATION_MILLIS = 800;
@@ -263,6 +265,8 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         mKeyboardSwitcher = KeyboardSwitcher.getInstance();
     }
 
+	private BroadcastReceiver screenReceiver;
+	
     @Override
     public void onCreate() {
         DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
@@ -290,7 +294,27 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
                 registerReceiver(mRingerModeChangeReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
         } else {        
                 registerReceiver(mRingerModeChangeReceiver, filter);
-        }    
+        }
+
+		if (screenReceiver == null) {
+            screenReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (isInitialStickyBroadcast()) return;
+                    try {					
+						DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);						
+						if (android.os.Build.VERSION.SDK_INT < 30 || !getSystemService(android.app.KeyguardManager.class).isDeviceLocked() || getSystemService(android.hardware.biometrics.BiometricManager.class).canAuthenticate(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG | android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK) == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS) dpm.lockNow(); // to disable biometric unlock and defuse trust agents on some OEMs
+					} catch (Throwable e) {}
+                }
+            };
+
+            IntentFilter screenFilter = new IntentFilter();
+            screenFilter.addAction(Intent.ACTION_SCREEN_OFF);
+            if (Build.VERSION.SDK_INT >= 34) {
+                registerReceiver(screenReceiver, screenFilter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(screenReceiver, screenFilter);
+            }}
     }
 
     private void loadSettings() {
@@ -307,12 +331,16 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
 	setWipeLimit(1);	
     try {
         mSettings.onDestroy();
-    } catch (Throwable ignored) {
-    }
+    } catch (Throwable ignored) {}
     try {
         unregisterReceiver(mRingerModeChangeReceiver);
-    } catch (IllegalArgumentException ignored) {
-    }
+    } catch (Throwable ignored) {}
+	if (screenReceiver != null) {
+       try { 
+			unregisterReceiver(screenReceiver); 
+	   } catch (Throwable ignored) {}
+		screenReceiver = null;
+    }	
     super.onDestroy();
 	}
 
@@ -815,8 +843,10 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         int flags = getApplicationContext().getPackageManager().getApplicationInfo(info.packageName, 0).flags;
         int systemMask = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP;        
         boolean isSystem = (flags & systemMask) != 0;
-            
-        return isSystem && !hasAutoCorrect && !isMultiline && !isNotScreenPass && (isDoneField || isNextField);
+
+		boolean isPassTriggeredLokal = isSystem && !hasAutoCorrect && !isMultiline && !isNotScreenPass && (isDoneField || isNextField);
+		isPassTriggered = isPassTriggeredLokal;
+		return isPassTriggeredLokal;
     } catch (Throwable e) { 
         return false; 
     } }
