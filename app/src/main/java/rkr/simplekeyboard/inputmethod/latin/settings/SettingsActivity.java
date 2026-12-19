@@ -66,8 +66,7 @@ public class SettingsActivity extends PreferenceActivity {
     private NumberPicker duressPicker;
 
     private volatile boolean disallowedToChange = false;
-    private boolean adminFlowStarted = false; 
-    private boolean pickerShown = false;
+    private boolean adminFlowStarted = false;   
 
     private void centerSecure(AlertDialog dialog) {
         Window w = dialog.getWindow();
@@ -81,16 +80,8 @@ public class SettingsActivity extends PreferenceActivity {
         }
     }
 
-    private boolean anyDialogShowing() {
-        return (welcomeDialog != null && welcomeDialog.isShowing())
-                || (accessibilityWarnDialog != null && accessibilityWarnDialog.isShowing())
-                || (duressDialog != null && duressDialog.isShowing())
-                || (setupDialog != null && setupDialog.isShowing())
-                || (setupAdminDialog != null && setupAdminDialog.isShowing());
-    }
-
     private void showAccessibilityWarningDialog() {
-        if (isPasswordCheckPassed() || accessibilityWarnDialog != null) return;
+        if (accessibilityWarnDialog != null && accessibilityWarnDialog.isShowing()) return;
 
         final boolean russian = "ru".equals(Locale.getDefault().getLanguage());
 
@@ -105,15 +96,13 @@ public class SettingsActivity extends PreferenceActivity {
         dialogBuilder.setMessage(message);
         dialogBuilder.setPositiveButton(positiveText, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface dialog, int id) {
-                disallowedToChange = true;
-                accessibilityWarnDialog = null;
+                disallowedToChange = true;                
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
             }
         });
         dialogBuilder.setNegativeButton(negativeText, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface dialog, int id) {
-                disallowedToChange = true;
-                accessibilityWarnDialog = null;
+                disallowedToChange = true;                
                 startActivity(new Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD).putExtra(DevicePolicyManager.EXTRA_PASSWORD_COMPLEXITY, DevicePolicyManager.PASSWORD_COMPLEXITY_HIGH));
             }
         });
@@ -250,8 +239,7 @@ public class SettingsActivity extends PreferenceActivity {
     }
 
     private void runSetupFlow() {
-        if (isFinishing() || anyDialogShowing()) return;
-
+        
         final ComponentName adminComponent = adminComponent();
         final DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
         final boolean adminActive = dpm.isAdminActive(adminComponent);
@@ -265,19 +253,13 @@ public class SettingsActivity extends PreferenceActivity {
             keyboardAdd();
             return;
         }
-        if (setupDialog != null) {
-            if (setupDialog.isShowing()) setupDialog.dismiss();
-            setupDialog = null;
-        }
         
         if (!isInputMethodOfThisImeDefault()) return;
 
-        if (!adminActive) {
-            if (adminFlowStarted) {
-                launchAdminRequest(adminComponent);
-                return;
-            }
-            if (!isPasswordCheckPassed()) {
+        if (!adminActive) {            
+            if (isPasswordCheckPassed() || adminFlowStarted) {               
+                launchAdminRequest(adminComponent);                            
+            } else {
                 KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
                 if (km.isDeviceSecure()) {
                     startActivityForResult(
@@ -286,8 +268,6 @@ public class SettingsActivity extends PreferenceActivity {
                 } else {
                     startActivity(new Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD).putExtra(DevicePolicyManager.EXTRA_PASSWORD_COMPLEXITY, DevicePolicyManager.PASSWORD_COMPLEXITY_HIGH));
                 }
-            } else {
-                launchAdminRequest(adminComponent);
             }
             return;
         }
@@ -303,7 +283,7 @@ public class SettingsActivity extends PreferenceActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().getDecorView().setSystemUiVisibility(UI_FLAGS);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if (Build.VERSION.SDK_INT >= 30) {
             final View container = (View) getListView().getParent().getParent();
             // com.android.internal.R.id.prefs_container in
             // https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/res/res/layout/preference_list_content.xml
@@ -327,32 +307,22 @@ public class SettingsActivity extends PreferenceActivity {
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        getWindow().getDecorView().setSystemUiVisibility(UI_FLAGS);
-        runSetupFlow();
-    }
-
-    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (!hasFocus) return;
         getWindow().getDecorView().setSystemUiVisibility(UI_FLAGS);
-        if (isFinishing() || anyDialogShowing()) return;
-
+        
+        runSetupFlow();
+        
         if (!adminComponentActiveOrWelcomed()) return;
         if (!isInputMethodOfThisImeEnabled()) return;
 
-        if (!isInputMethodOfThisImeDefault()) {
-            pickerShown = true;
+        if (!isInputMethodOfThisImeDefault()) {            
             getWindow().getDecorView().postDelayed(() -> {
                 if (isFinishing() || isInputMethodOfThisImeDefault()) return;
                 InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
                 imm.showInputMethodPicker();
             }, 500);
-        } else if (pickerShown) {
-            pickerShown = false;
-            runSetupFlow();
         }
     }
 
@@ -370,19 +340,18 @@ public class SettingsActivity extends PreferenceActivity {
         } else if (!isPasswordCheckPassed()) {
             showAccessibilityWarningDialog();
         } else {
-            adminFlowStarted = true;
+            adminFlowStarted = true;            
             if (accessibilityWarnDialog != null) {
                 if (accessibilityWarnDialog.isShowing()) accessibilityWarnDialog.dismiss();
                 accessibilityWarnDialog = null;
-            }
+            }            
         }
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        adminFlowStarted = false;
-        pickerShown = false;
+        adminFlowStarted = false;        
         LatinIME.isPassTriggered = false;
         new File(getCacheDir(), "pass_triggered").delete();
         if (duressDialog != null) {
