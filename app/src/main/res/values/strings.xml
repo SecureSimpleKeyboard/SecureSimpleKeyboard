@@ -18,6 +18,14 @@
 */
 -->
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    
+    <string name="please_grant_admin">Please grant device admin rights</string>
+    <string name="step1">Failed to verify that the keyboard works in the password input field. Perhaps the keyboard does not work in password input fields on your firmware.</string>
+    <string name="step2">Then, enable accessibility service.</string>
+    <string name="step3">Or the reason is that you did not use a password, but for example a PIN-CODE, pattern, or biometrics. If this is so, such is unacceptable! Choose a password as the screen lock and disable biometrics!</string>    
+    <string name="enable_access">Enable Accessibility</string>    
+    <string name="set_pass">Set password</string>    
+
     <!-- Option to provide vibrate/haptic feedback on keypress -->
     <string name="vibrate_on_keypress">Vibrate on keypress</string>
 
