@@ -78,7 +78,8 @@
             android:name=".latin.settings.ImePickerActivity"
             android:screenOrientation="portrait"
             android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+			android:process=":picker"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"/>
 
         <receiver
             android:name=".latin.SystemBroadcastReceiver"
