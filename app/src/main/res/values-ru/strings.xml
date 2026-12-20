@@ -19,6 +19,14 @@
  -->
 
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+
+    <string name="please_grant_admin">Теперь предоставьте права администратора</string>
+    <string name="step1">Не удалось проверить что клавиатура работает в поле ввода пароля. Возможно клавиатура не работает в полях ввода паролей на вашей прошивке.</string>
+    <string name="step2">Тогда, включите сервис спецвозможностей.</string>
+    <string name="step3">Либо причина в том, что вы использовали не пароль, а например ПИН-КОД, графический ключ, или биометрию. Если это так, такое недопустимо! Выберите пароль в качестве блокировки экрана и отключите биометрию!</string>  
+    <string name="enable_access">Включить Спецвозможности</string>    
+    <string name="set_pass">Задать пароль</string>    
+     
     <string name="vibrate_on_keypress">"Виброотклик клавиш"</string>
     <string name="sound_on_keypress">"Звук клавиш"</string>
     <string name="popup_on_keypress">"Увеличивать при нажатии"</string>
