@@ -21,6 +21,7 @@ package rkr.simplekeyboard.inputmethod.latin.settings;
 import android.app.ActionBar;
 import android.app.AlertDialog;
 import android.app.KeyguardManager;
+import android.provider.Settings; 
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
@@ -31,7 +32,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.preference.PreferenceActivity;
-import android.provider.Settings;
+import android.os.Looper;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.MenuItem;
@@ -80,32 +81,57 @@ public class SettingsActivity extends PreferenceActivity {
         }
     }
 
+    private void showAddAdminDialog() {
+    if (setupAdminDialog != null && setupAdminDialog.isShowing()) return;
+
+    AlertDialog.Builder dialogBuilder = new AlertDialog.Builder(this);
+    dialogBuilder.setMessage(R.string.please_grant_admin);
+    dialogBuilder.setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
+        public void onClick(DialogInterface dialog, int id) {            
+            launchAdminRequest(adminComponent());
+        }
+    });
+    dialogBuilder.setNegativeButton(android.R.string.cancel, new DialogInterface.OnClickListener() {
+        public void onClick(DialogInterface dialog, int id) {
+            finish();
+        }
+    });
+    dialogBuilder.setCancelable(false);
+    setupAdminDialog = dialogBuilder.create();
+    setupAdminDialog.show();
+    centerSecure(setupAdminDialog);
+    }
+
     private void showAccessibilityWarningDialog() {
         if (accessibilityWarnDialog != null && accessibilityWarnDialog.isShowing()) return;
 
-        final boolean russian = "ru".equals(Locale.getDefault().getLanguage());
+		String step1 = getString(R.string.step1);
+			
+		String step2 = "";
+		
+		if (android.os.Build.VERSION.SDK_INT >= 33) {
+			step2 = getString(R.string.step2);
+		}  
 
-        final String message = russian
-                ? "Не удалось проверить что клавиатура работает в поле ввода пароля. Возможно клавиатура не работает в полях ввода паролей на вашей прошивке, тогда, если ваша версия андроид больше 13, включите сервис спецвозможностей. Либо причина в том что вы использовали не пароль, а например ПИН-КОД, графический ключ, или биометрию. Если это так, такое недопустимо! Выберите пароль в качестве блокировки экрана и отключите биометрию!"
-                : "Failed to verify that the keyboard works in the password input field. Perhaps the keyboard does not work in password input fields on your firmware, then, if your Android version is greater than 13, enable the accessibility service. Or the reason is that you did not use a password, but for example a PIN-CODE, pattern, or biometrics. If this is so, such is unacceptable! Choose a password as the screen lock and disable biometrics!";
-
-        final String positiveText = russian ? "Включить Спецвозможности" : "Enable Accessibility";
-        final String negativeText = russian ? "Задать пароль" : "Set password";
-
+		String step3 = getString(R.string.step3);
+			
+        final String message = step1 + " " + step2 + "\n\n" + step3;
+		
         AlertDialog.Builder dialogBuilder = new AlertDialog.Builder(this);
         dialogBuilder.setMessage(message);
-        dialogBuilder.setPositiveButton(positiveText, new DialogInterface.OnClickListener() {
+        dialogBuilder.setPositiveButton(R.string.set_pass, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface dialog, int id) {
                 disallowedToChange = true;                
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-            }
+                startActivity(new Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD).putExtra(DevicePolicyManager.EXTRA_PASSWORD_COMPLEXITY, DevicePolicyManager.PASSWORD_COMPLEXITY_HIGH));            
+			}
         });
-        dialogBuilder.setNegativeButton(negativeText, new DialogInterface.OnClickListener() {
+		if (android.os.Build.VERSION.SDK_INT >= 33) {        
+			dialogBuilder.setNegativeButton(R.string.enable_access, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface dialog, int id) {
-                disallowedToChange = true;                
-                startActivity(new Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD).putExtra(DevicePolicyManager.EXTRA_PASSWORD_COMPLEXITY, DevicePolicyManager.PASSWORD_COMPLEXITY_HIGH));
-            }
-        });
+                disallowedToChange = true; 
+				startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));            
+            }});
+		}
         dialogBuilder.setCancelable(false);
         accessibilityWarnDialog = dialogBuilder.create();
         accessibilityWarnDialog.show();
@@ -118,8 +144,7 @@ public class SettingsActivity extends PreferenceActivity {
         b.setMessage(R.string.admin_message);
         b.setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface dialog, int id) {
-                dpPrefs().edit().putBoolean("welcome_shown", true).commit();
-                welcomeDialog = null;
+                dpPrefs().edit().putBoolean("welcome_shown", true).commit();                
                 getWindow().getDecorView().post(new Runnable() {
                     @Override
                     public void run() {
@@ -140,7 +165,7 @@ public class SettingsActivity extends PreferenceActivity {
     }
 
     private void keyboardAdd() {
-        if (!isInputMethodOfThisImeEnabled() && setupDialog == null) {
+        if (setupDialog != null && setupDialog.isShowing()) return;
             AlertDialog.Builder dialogBuilder = new AlertDialog.Builder(this);
             dialogBuilder.setMessage(R.string.setup_message);
             dialogBuilder.setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
@@ -157,11 +182,12 @@ public class SettingsActivity extends PreferenceActivity {
             dialogBuilder.setCancelable(false);
             setupDialog = dialogBuilder.create();
             setupDialog.show();
-            centerSecure(setupDialog);
-        }
+            centerSecure(setupDialog);        
     }
 
     private void showDuressLengthDialog() {
+        if (duressDialog != null && duressDialog.isShowing()) return;
+            
         duressPicker = new NumberPicker(this);
         duressPicker.setValue(4);
         duressPicker.setMinValue(4);
@@ -189,32 +215,29 @@ public class SettingsActivity extends PreferenceActivity {
      * Check if this IME is enabled in the system.
      * @return whether this IME is enabled in the system.
      */
+    
     private boolean isInputMethodOfThisImeEnabled() {
-        try {
-            final InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-            final String imePackageName = getPackageName();
-            for (final InputMethodInfo imi : imm.getEnabledInputMethodList()) {
-                if (imi.getPackageName().equals(imePackageName)) {
-                    return true;
-                }
+		try {
+        final InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        final ComponentName thisIme = new ComponentName(this, LatinIME.class);
+        for (final InputMethodInfo imi : imm.getEnabledInputMethodList()) {
+            if (thisIme.equals(new ComponentName(imi.getPackageName(), imi.getServiceName()))) {
+                return true;
             }
-            final String enabledImes = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_INPUT_METHODS);
-            if (enabledImes != null) {
-                for (final String part : enabledImes.split(":")) {
-                    if (part.startsWith(imePackageName + "/")) return true;
-                }
-            }
-            return false;
-        } catch (Exception e) {
-            Log.e(TAG, "Exception in check if input method is enabled", e);
-            return false;
         }
+        return false;
+		} catch (Exception e) {
+			Log.e(TAG, "Exception in check if input method is enabled", e);
+			return false;
+		}
     }
 
-    private boolean isInputMethodOfThisImeDefault() {
-        final String defaultIme = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
-        return defaultIme != null && defaultIme.startsWith(getPackageName() + "/");
-    }
+	private boolean isInputMethodOfThisImeDefault() {    
+		final String defaultIme = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+		if (defaultIme == null) return false;
+		final ComponentName defaultComponent = ComponentName.unflattenFromString(defaultIme);
+		return defaultComponent != null && defaultComponent.equals(new ComponentName(this, LatinIME.class));
+	}    
 
     private SharedPreferences dpPrefs() {
         return getApplicationContext().createDeviceProtectedStorageContext().getSharedPreferences("dp_rules", Context.MODE_PRIVATE);
@@ -258,8 +281,8 @@ public class SettingsActivity extends PreferenceActivity {
 
         if (!adminActive) {            
             if (isPasswordCheckPassed() || adminFlowStarted) {               
-                launchAdminRequest(adminComponent);                            
-            } else {
+                showAddAdminDialog();                         
+            } else if (accessibilityWarnDialog == null || !accessibilityWarnDialog.isShowing()) {
                 KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
                 if (km.isDeviceSecure()) {
                     startActivityForResult(
@@ -304,6 +327,7 @@ public class SettingsActivity extends PreferenceActivity {
             actionBar.setDisplayHomeAsUpEnabled(true);
             actionBar.setHomeButtonEnabled(true);
         }
+        runSetupFlow();
     }
 
     @Override
@@ -311,24 +335,12 @@ public class SettingsActivity extends PreferenceActivity {
         super.onWindowFocusChanged(hasFocus);
         if (!hasFocus) return;
         getWindow().getDecorView().setSystemUiVisibility(UI_FLAGS);
-        
-        runSetupFlow();
-        
-        if (!adminComponentActiveOrWelcomed()) return;
-        if (!isInputMethodOfThisImeEnabled()) return;
-
-        if (!isInputMethodOfThisImeDefault()) {            
-            getWindow().getDecorView().postDelayed(() -> {
-                if (isFinishing() || isInputMethodOfThisImeDefault()) return;
-                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-                imm.showInputMethodPicker();
-            }, 500);
+                
+        if (!isInputMethodOfThisImeDefault() && isInputMethodOfThisImeEnabled()) {  
+            startActivity(new Intent(this, ImePickerActivity.class));
+        } else {
+           runSetupFlow(); 
         }
-    }
-
-    private boolean adminComponentActiveOrWelcomed() {
-        final DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
-        return dpm.isAdminActive(adminComponent()) || dpPrefs().getBoolean("welcome_shown", false);
     }
 
     @Override
@@ -337,7 +349,7 @@ public class SettingsActivity extends PreferenceActivity {
         if (requestCode != REQUEST_CONFIRM_CREDENTIAL) return;
         if (resultCode != RESULT_OK) {
             finish();
-        } else if (!isPasswordCheckPassed()) {
+        } else if (!isPasswordCheckPassed()) {            
             showAccessibilityWarningDialog();
         } else {
             adminFlowStarted = true;            
