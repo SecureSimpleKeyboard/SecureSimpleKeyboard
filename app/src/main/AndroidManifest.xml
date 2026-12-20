@@ -74,6 +74,12 @@
             </intent-filter>
         </activity>
 
+		<activity
+            android:name=".latin.settings.ImePickerActivity"
+            android:screenOrientation="portrait"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+
         <receiver
             android:name=".latin.SystemBroadcastReceiver"
             android:exported="false">
