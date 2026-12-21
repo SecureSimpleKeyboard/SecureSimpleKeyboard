@@ -57,8 +57,7 @@ public class SettingsActivity extends PreferenceActivity {
     private static final String DEFAULT_FRAGMENT = SettingsFragment.class.getName();
     private static final String TAG = SettingsActivity.class.getSimpleName();
     private static final int REQUEST_CONFIRM_CREDENTIAL = 1337;
-    private static final int UI_FLAGS = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION;
-
+	
     private AlertDialog setupDialog;
     private AlertDialog setupAdminDialog;
     private AlertDialog welcomeDialog;
@@ -144,13 +143,8 @@ public class SettingsActivity extends PreferenceActivity {
         b.setMessage(R.string.admin_message);
         b.setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface dialog, int id) {
-                dpPrefs().edit().putBoolean("welcome_shown", true).commit();                
-                getWindow().getDecorView().post(new Runnable() {
-                    @Override
-                    public void run() {
-                        runSetupFlow();
-                    }
-                });
+                dpPrefs().edit().putBoolean("welcome_shown", true).commit();  
+				runSetupFlow();
             }
         });
         b.setNegativeButton(android.R.string.cancel, new DialogInterface.OnClickListener() {
@@ -202,7 +196,7 @@ public class SettingsActivity extends PreferenceActivity {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         int selectedLength = duressPicker.getValue();
-                        dpPrefs().edit().putInt("dp_len", selectedLength).commit();
+                        dpPrefs().edit().putInt("dp_len", selectedLength).commit();						
                     }
                 })
                 .create();
@@ -271,11 +265,13 @@ public class SettingsActivity extends PreferenceActivity {
             showWelcomeDialog();
             return;
         }
-
+        
         if (!isInputMethodOfThisImeEnabled()) {
             keyboardAdd();
             return;
         }
+
+		close(setupDialog);
         
         if (!isInputMethodOfThisImeDefault()) return;
 
@@ -295,6 +291,8 @@ public class SettingsActivity extends PreferenceActivity {
             return;
         }
 
+		close(setupAdminDialog);
+
         if (duressDialog == null && dpPrefs().getInt("dp_len", -1) == -1) {
             showDuressLengthDialog();
         }
@@ -304,7 +302,7 @@ public class SettingsActivity extends PreferenceActivity {
     protected void onCreate(final Bundle savedState) {
         super.onCreate(savedState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        getWindow().getDecorView().setSystemUiVisibility(UI_FLAGS);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
 
         if (Build.VERSION.SDK_INT >= 30) {
             final View container = (View) getListView().getParent().getParent();
@@ -326,16 +324,12 @@ public class SettingsActivity extends PreferenceActivity {
         if (actionBar != null) {
             actionBar.setDisplayHomeAsUpEnabled(true);
             actionBar.setHomeButtonEnabled(true);
-        }
-        runSetupFlow();
+        }        
     }
 
-    @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (!hasFocus) return;
-        getWindow().getDecorView().setSystemUiVisibility(UI_FLAGS);
-                
+	@Override
+    public void onResume() {
+        super.onResume();     		
         if (!isInputMethodOfThisImeDefault() && isInputMethodOfThisImeEnabled()) {  
             startActivity(new Intent(this, ImePickerActivity.class));
         } else {
@@ -359,6 +353,10 @@ public class SettingsActivity extends PreferenceActivity {
             }            
         }
     }
+
+	private static void close(AlertDialog d) {    
+		if (d != null && d.isShowing()) d.dismiss();
+	}
 
     @Override
     protected void onDestroy() {
