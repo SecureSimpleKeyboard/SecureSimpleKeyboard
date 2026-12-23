@@ -20,11 +20,11 @@
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     
     <string name="please_grant_admin">Please grant device admin rights</string>
-    <string name="step1">Failed to verify that the keyboard works in the password input field. Perhaps the keyboard does not work in password input fields on your firmware.</string>
-    <string name="step2">Then, enable accessibility service.</string>
-    <string name="step3">Or the reason is that you did not use a password, but for example a PIN-CODE, pattern, or biometrics. If this is so, such is unacceptable! Choose a password as the screen lock and disable biometrics!</string>    
+    <string name="step1">Failed to verify that this keyboard was started in a password input field. Maybe you did not use a password, but, for example, a PIN, pattern, or biometrics, or this keyboard does not work in password input fields on your firmware. If the reason is the screen lock type, please set a password and disable biometrics.</string>
+    <string name="step2">If the reason is your firmware, which blocks third-party keyboards in password fields, then enable the Accessibility service to bypass this. You need to tap the grey button with this keyboard name in Accessibility settings, then go to the app settings and tap 3 dots in the top-right corner to allow restricted settings, and return to Accessibility settings to enable the service.</string>
     <string name="enable_access">Enable Accessibility</string>    
     <string name="set_pass">Set password</string>    
+    <string name="set_pass_without_biometrics">Set password (without biometrics)</string>    
 
     <!-- Option to provide vibrate/haptic feedback on keypress -->
     <string name="vibrate_on_keypress">Vibrate on keypress</string>
@@ -136,6 +136,6 @@
     <string name="privacy_policy">Privacy Policy</string>
     <string name="license">License</string>
     <string name="admin_message">Hi. This is a fork of the Simple Keyboard app with screenshot block and a Duress Password feature to reset data after sending any code of a preset length, different from the main password, to the system. The reset is achieved by setting a minimal attempts limit. On entering bypassing this app, the attempts limit will also remain minimal. It will be temporarily increased only on entering a different number of characters via this keyboard. Enable this keyboard and give admin rights to work.\n\nBefore do this, make sure that your screen lock type is a password, not a pattern or a pin code, otherwise the attempts limit will not be able to be adaptive and you will erase data on absolutely any incorrect attempt. Also make sure that biometric unlock and trust agents are disabled on your device, as they can weaken protection.</string>
-    <string name="dp_title">Set the DuressPassword length (length for reset)</string>    
+    <string name="dp_title">Set length for reset</string>    
     <string name="dp_message">To avoid accidental reset, make sure that the length of your password is significantly different from the length for reset, even so it does not matter whether it is longer or shorter.</string>    
 </resources>
