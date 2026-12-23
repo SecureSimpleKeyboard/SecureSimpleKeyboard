@@ -18,10 +18,6 @@ android {
     }
     namespace 'rkr.simplekeyboard.inputmethod'
 
-    aaptOptions {
-        additionalParameters "--rename-resources-package", "rkr.simplekeyboard.inputmethod"
-    }
-
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false        
