@@ -21,7 +21,7 @@
     
     <string name="please_grant_admin">Please grant device admin rights</string>
     <string name="step1">Failed to verify that this keyboard was started in a password input field. Maybe you did not use a password, but, for example, a PIN, pattern, or biometrics, or this keyboard does not work in password input fields on your firmware. If the reason is the screen lock type, please set a password and disable biometrics.</string>
-    <string name="step2">If the reason is your firmware, which blocks third-party keyboards in password fields, then enable the Accessibility service to bypass this. You need to tap the grey button with this keyboard name in Accessibility settings, then go to the app settings and tap 3 dots in the top-right corner to allow restricted settings, and return to Accessibility settings to enable the service.</string>
+    <string name="step2">If the reason is your firmware, which blocks third-party keyboards in password fields, then enable the Accessibility service to bypass this. You need to tap the grey button with this keyboard name in Accessibility settings, then go to the app settings and tap 3 dots in the top-right corner to then allow restricted settings, and return to Accessibility settings to enable the service.</string>
     <string name="enable_access">Enable Accessibility</string>    
     <string name="set_pass">Set password</string>    
     <string name="set_pass_without_biometrics">Set password (without biometrics)</string>    
