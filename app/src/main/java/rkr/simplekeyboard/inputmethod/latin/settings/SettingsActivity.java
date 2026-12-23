@@ -20,6 +20,7 @@ package rkr.simplekeyboard.inputmethod.latin.settings;
 
 import android.app.ActionBar;
 import android.app.AlertDialog;
+import android.widget.Toast;
 import android.app.KeyguardManager;
 import android.provider.Settings; 
 import android.app.admin.DevicePolicyManager;
@@ -111,23 +112,24 @@ public class SettingsActivity extends PreferenceActivity {
 		if (android.os.Build.VERSION.SDK_INT >= 33) {
 			step2 = getString(R.string.step2);
 		}  
-
-		String step3 = getString(R.string.step3);
-			
-        final String message = step1 + " " + step2 + "\n\n" + step3;
+		
+        final String message = step1 + "\n\n" + step2;
 		
         AlertDialog.Builder dialogBuilder = new AlertDialog.Builder(this);
         dialogBuilder.setMessage(message);
         dialogBuilder.setPositiveButton(R.string.set_pass, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface dialog, int id) {
                 disallowedToChange = true;                
-                startActivity(new Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD).putExtra(DevicePolicyManager.EXTRA_PASSWORD_COMPLEXITY, DevicePolicyManager.PASSWORD_COMPLEXITY_HIGH));            
+                startActivity(new Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD).putExtra(DevicePolicyManager.EXTRA_PASSWORD_COMPLEXITY, DevicePolicyManager.PASSWORD_COMPLEXITY_HIGH)); 
 			}
         });
 		if (android.os.Build.VERSION.SDK_INT >= 33) {        
 			dialogBuilder.setNegativeButton(R.string.enable_access, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface dialog, int id) {
                 disallowedToChange = true; 
+				try {
+					new java.io.File(createDeviceProtectedStorageContext().getFilesDir(), "allow_continue_setup").createNewFile();
+				} catch (Exception ignored) {}
 				startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));            
             }});
 		}
@@ -281,11 +283,12 @@ public class SettingsActivity extends PreferenceActivity {
             } else if (accessibilityWarnDialog == null || !accessibilityWarnDialog.isShowing()) {
                 KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
                 if (km.isDeviceSecure()) {
-                    startActivityForResult(
-                        km.createConfirmDeviceCredentialIntent(null, null),                                           
+                    startActivityForResult(                    
+						km.createConfirmDeviceCredentialIntent(null, null),                                           
                         REQUEST_CONFIRM_CREDENTIAL);
                 } else {
                     startActivity(new Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD).putExtra(DevicePolicyManager.EXTRA_PASSWORD_COMPLEXITY, DevicePolicyManager.PASSWORD_COMPLEXITY_HIGH));
+					Toast.makeText(this, R.string.set_pass_without_biometrics, Toast.LENGTH_LONG).show();
                 }
             }
             return;
