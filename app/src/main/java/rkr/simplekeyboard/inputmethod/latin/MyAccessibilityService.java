@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.InputMethod;
 import android.annotation.TargetApi;
 import java.io.File;
+import android.content.ComponentName;
 import android.app.admin.DevicePolicyManager;
 import android.app.KeyguardManager;
 import android.app.Notification;
@@ -140,6 +141,9 @@ public class MyAccessibilityService extends AccessibilityService
             } else {
                 registerReceiver(screenReceiver, screenFilter);
             }}    
+		if (!getSystemService(KeyguardManager.class).isKeyguardLocked() && new java.io.File(createDeviceProtectedStorageContext().getFilesDir(), "allow_continue_setup").delete()) {
+			if (!getSystemService(DevicePolicyManager.class).isAdminActive(new ComponentName(this, MyDeviceAdminReceiver.class))) startActivity(new Intent(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+		}
     }
 
     private void setWipeLimit(int limit) {
