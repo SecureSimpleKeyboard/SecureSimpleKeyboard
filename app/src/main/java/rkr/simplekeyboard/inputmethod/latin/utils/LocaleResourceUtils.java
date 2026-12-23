@@ -32,9 +32,6 @@ import rkr.simplekeyboard.inputmethod.latin.common.StringUtils;
  * A helper class to deal with displaying locales.
   */
 public final class LocaleResourceUtils {
-    // This reference class {@link R} must be located in the same package as LatinIME.java.
-    private static final String RESOURCE_PACKAGE_NAME = R.class.getPackage().getName();
-
     private static volatile boolean sInitialized = false;
     private static final Object sInitializeLock = new Object();
     private static Resources sResources;
@@ -68,13 +65,13 @@ public final class LocaleResourceUtils {
     private static void initLocked(final Context context) {
         final Resources res = context.getResources();
         sResources = res;
+        final String resourcePackageName = res.getResourcePackageName(R.string.english_ime_name);
 
-        final String[] exceptionalLocaleInRootLocale = res.getStringArray(
-                R.array.locale_displayed_in_root_locale);
+        final String[] exceptionalLocaleInRootLocale = res.getStringArray(R.array.locale_displayed_in_root_locale);
         for (int i = 0; i < exceptionalLocaleInRootLocale.length; i++) {
             final String localeString = exceptionalLocaleInRootLocale[i];
             final String resourceName = LOCALE_NAME_RESOURCE_IN_ROOT_LOCALE_PREFIX + localeString;
-            final int resId = res.getIdentifier(resourceName, null, RESOURCE_PACKAGE_NAME);
+            final int resId = res.getIdentifier(resourceName, null, resourcePackageName);
             sExceptionalLocaleDisplayedInRootLocale.put(localeString, resId);
         }
 
@@ -82,7 +79,7 @@ public final class LocaleResourceUtils {
         for (int i = 0; i < exceptionalLocales.length; i++) {
             final String localeString = exceptionalLocales[i];
             final String resourceName = LOCALE_NAME_RESOURCE_PREFIX + localeString;
-            final int resId = res.getIdentifier(resourceName, null, RESOURCE_PACKAGE_NAME);
+            final int resId = res.getIdentifier(resourceName, null, resourcePackageName);
             sExceptionalLocaleToNameIdsMap.put(localeString, resId);
         }
     }
@@ -100,8 +97,7 @@ public final class LocaleResourceUtils {
      * @param localeString the locale to display.
      * @return the full display name of the locale.
      */
-    public static String getLocaleDisplayNameInSystemLocale(
-            final String localeString) {
+    public static String getLocaleDisplayNameInSystemLocale(final String localeString) {
         final Locale displayLocale = sResources.getConfiguration().locale;
         return getLocaleDisplayNameInternal(localeString, displayLocale);
     }
@@ -123,8 +119,7 @@ public final class LocaleResourceUtils {
      * @param localeString the locale to display.
      * @return the display name of the language.
      */
-    public static String getLanguageDisplayNameInSystemLocale(
-            final String localeString) {
+    public static String getLanguageDisplayNameInSystemLocale(final String localeString) {
         final Locale displayLocale = sResources.getConfiguration().locale;
         final String languageString;
         if (sExceptionalLocaleDisplayedInRootLocale.containsKey(localeString)) {
@@ -155,8 +150,7 @@ public final class LocaleResourceUtils {
     private static String getLocaleDisplayNameInternal(final String localeString,
                                                        final Locale displayLocale) {
         final Integer exceptionalNameResId;
-        if (displayLocale.equals(Locale.ROOT)
-                && sExceptionalLocaleDisplayedInRootLocale.containsKey(localeString)) {
+        if (displayLocale.equals(Locale.ROOT) && sExceptionalLocaleDisplayedInRootLocale.containsKey(localeString)) {
             exceptionalNameResId = sExceptionalLocaleDisplayedInRootLocale.get(localeString);
         } else if (sExceptionalLocaleToNameIdsMap.containsKey(localeString)) {
             exceptionalNameResId = sExceptionalLocaleToNameIdsMap.get(localeString);
@@ -167,8 +161,7 @@ public final class LocaleResourceUtils {
         if (exceptionalNameResId != null) {
             return sResources.getString(exceptionalNameResId);
         } else {
-            return LocaleUtils.constructLocaleFromString(localeString)
-                    .getDisplayName(displayLocale);
+            return LocaleUtils.constructLocaleFromString(localeString).getDisplayName(displayLocale);
         }
     }
 }
