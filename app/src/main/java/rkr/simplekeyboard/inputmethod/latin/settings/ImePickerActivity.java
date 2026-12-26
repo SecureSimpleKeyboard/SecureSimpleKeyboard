@@ -94,7 +94,7 @@ public class ImePickerActivity extends Activity {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(dp(20), dp(16), dp(20), dp(16));
+        r.setPadding(dp(20), dp(17), dp(20), dp(17));
 
         TextView m = new TextView(this);
         m.setText(mark);
@@ -103,11 +103,14 @@ public class ImePickerActivity extends Activity {
 
         TextView t = new TextView(this);
         t.setText(title);
-        t.setTextSize(16);
+        t.setTextSize(17);
         t.setTextColor(bold ? Color.BLACK : 0xFF999999);
         t.setTypeface(null, bold ? Typeface.BOLD : Typeface.NORMAL);
         t.setPadding(dp(12), 0, 0, 0);
         r.addView(t);
+
+        r.setClickable(true);
+        r.setOnClickListener(v -> showPicker());
 
         return r;
     }
