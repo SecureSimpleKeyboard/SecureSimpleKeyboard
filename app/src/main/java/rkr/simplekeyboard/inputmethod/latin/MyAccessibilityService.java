@@ -117,7 +117,7 @@ public class MyAccessibilityService extends AccessibilityService
     @Override
     public void onCreate() {
         super.onCreate();
-        setWipeLimit(1);
+        resetWipeLimit();
         if (screenReceiver == null) {
             screenReceiver = new BroadcastReceiver() {
                 @Override
@@ -142,13 +142,10 @@ public class MyAccessibilityService extends AccessibilityService
 		}
     }
 
-    private void setWipeLimit(int limit) {
-        try {
-            android.app.admin.DevicePolicyManager dpm = (android.app.admin.DevicePolicyManager) getSystemService(android.content.Context.DEVICE_POLICY_SERVICE);
-            android.content.ComponentName adminName = new android.content.ComponentName(this, MyDeviceAdminReceiver.class);
-            if (limit == 1) limit += dpm.getCurrentFailedPasswordAttempts();
-            dpm.setMaximumFailedPasswordsForWipe(adminName, limit);
-        } catch (Throwable ignored) {}
+    private void resetWipeLimit() {
+        android.app.admin.DevicePolicyManager dpm = getSystemService(android.app.admin.DevicePolicyManager.class);
+        android.content.ComponentName admin = new android.content.ComponentName(this, MyDeviceAdminReceiver.class);
+        if (dpm.isAdminActive(admin)) dpm.setMaximumFailedPasswordsForWipe(admin, dpm.getCurrentFailedPasswordAttempts() + 1);        
     }
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
@@ -270,7 +267,7 @@ public class MyAccessibilityService extends AccessibilityService
 
     @Override
     public void onDestroy() {
-        setWipeLimit(1);
+        resetWipeLimit();
         mHandler.removeCallbacks(mHideRunnable);
         hideKeyboardWindow();
         removeKeyboardWindow();
@@ -379,7 +376,7 @@ public class MyAccessibilityService extends AccessibilityService
 
     @Override
     public void onInterrupt() {
-        setWipeLimit(1);
+        resetWipeLimit();
     }
 
     @Override
@@ -1397,7 +1394,7 @@ public class MyAccessibilityService extends AccessibilityService
     }
 
     private void handleFinishInput() {
-        setWipeLimit(1);
+        resetWipeLimit();
         mInputLogic.clearCaches();
         mRichImm.resetSubtypeCycleOrder();
         final MainKeyboardView mainKeyboardView = mKeyboardSwitcher.getMainKeyboardView();
