@@ -34,6 +34,14 @@ import android.os.Build;
 import android.os.Bundle;
 import android.preference.PreferenceActivity;
 import android.os.Looper;
+import android.graphics.Color;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.MenuItem;
@@ -55,6 +63,39 @@ import rkr.simplekeyboard.inputmethod.latin.MyDeviceAdminReceiver;
 import rkr.simplekeyboard.inputmethod.latin.utils.FragmentUtils;
 
 public class SettingsActivity extends PreferenceActivity {
+   
+	private static final String RU_TITLE = "Что делать, если через эту клавиатуру введён неверный пароль, длина которого отличается от длины для сброса?"; 
+	
+	private static final String RU_LIMIT_10 = "Задать фиксированный лимит в 10 попыток";
+	private static final String RU_INFO_10 = "При таком лимите система может отображать уведомление об оставшихся попытках после 5 неверных.\nЕсли же у вас система отображает его при каждом открытии поля ввода, то вместо этого выберите вариант пониже.";
+	private static final String RU_LEVEL_10 = "Уровень защиты от брутфорса: средний.";	
+    
+	private static final String RU_LIMIT_2 = "Каждый раз задавать лимит на 2 попытки от неверных до потолка в 10";
+    private static final String RU_INFO_2 = "При таком лимите система может отображать уведомление об оставшихся попытках после каждого неверного ввода пароля.\nЕсли же у вас система отображает его при каждом открытии поля ввода, то вам нечего терять и это лучший вариант.\nДаже при падении процесса во время увеличения лимита достаточно 2 попыток, чтобы стереть данные.";
+	private static final String RU_LEVEL_2 = "Уровень защиты от брутфорса: высокий.";
+		
+	private static final String RU_LIMIT_7 = "Бесконечно увеличивать лимит на 7 попыток от неверных";
+	private static final String RU_INFO_7 = "Полная скрытность, но в некоторых прошивках система по-прежнему может отображать лимит при каждом открытии поля ввода. Это касается лимита в 1 попытку, который ставится при завершении ввода, и если это происходит, то вместо этого лучше выбрать вариант повыше.";
+	private static final String RU_LEVEL_7 = "Уровень защиты от брутфорса: нету.";  
+	
+	private static final String RU_NOTE = "Если когда-то захотите вернуться к этой настройке, просто переустановите приложение.";
+		
+	private static final String EN_TITLE = "What to do if a wrong password with a length different from the length for reset is entered via this keyboard?";
+	
+	private static final String EN_LIMIT_10 = "Set a fixed limit of 10 attempts";
+    private static final String EN_INFO_10 = "With this limit, the system may show a notice about the remaining attempts after 5 failed ones.\nIf your system shows it every time the input field opens, choose the option below instead.";    
+	private static final String EN_LEVEL_10 = "Brute-force protection level: medium.";
+    
+	private static final String EN_LIMIT_2 = "Every time, set the limit to 2 attempts above the failed count, up to a cap of 10";
+	private static final String EN_INFO_2 = "With this limit, the system may show a notice about the remaining attempts after every wrong password.\nIf your system shows it every time the input field opens, you have nothing to lose and this is the best option.\nEven if the process crashes while the limit is raised, 2 attempts are enough to erase the data.";
+    private static final String EN_LEVEL_2 = "Brute-force protection level: high.";
+    
+	private static final String EN_LIMIT_7 = "Endlessly raise the limit by 7 attempts above the failed count";    
+	private static final String EN_INFO_7 = "Full stealth, but on some firmware the system may still show the limit every time the input field opens. This is about the limit of 1 attempt, which is set when input ends. If that happens, it is better to choose an option above instead.";
+    private static final String EN_LEVEL_7 = "Brute-force protection level: none.";
+    
+	private static final String EN_NOTE = "If you ever want to return to this setting, just reinstall the app.";
+    
     private static final String DEFAULT_FRAGMENT = SettingsFragment.class.getName();
     private static final String TAG = SettingsActivity.class.getSimpleName();
     private static final int REQUEST_CONFIRM_CREDENTIAL = 1337;
@@ -65,6 +106,8 @@ public class SettingsActivity extends PreferenceActivity {
     private AlertDialog accessibilityWarnDialog;
     private AlertDialog duressDialog;
     private NumberPicker duressPicker;
+    private AlertDialog wrongPasswordDialog;
+    private AlertDialog infoDialog;
 
     private volatile boolean disallowedToChange = false;
     private boolean adminFlowStarted = false;   
@@ -198,13 +241,154 @@ public class SettingsActivity extends PreferenceActivity {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         int selectedLength = duressPicker.getValue();
-                        dpPrefs().edit().putInt("dp_len", selectedLength).commit();						
+                        dpPrefs().edit().putInt("dp_len", selectedLength).commit();
+                        showWrongPasswordDialog();						
                     }
                 })
                 .create();
 
         duressDialog.show();
         centerSecure(duressDialog);
+    }
+
+    private void showWrongPasswordDialog() {
+        if (isFinishing() || (wrongPasswordDialog != null && wrongPasswordDialog.isShowing())) return;
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        final Context ctx = builder.getContext();
+        final int pad = dp(20);
+
+        final int[] values = {10, 2, 7};
+        final String[] labels = {tr(RU_LIMIT_10, EN_LIMIT_10), tr(RU_LIMIT_2, EN_LIMIT_2), tr(RU_LIMIT_7, EN_LIMIT_7)};
+        final String[] infos = {tr(RU_INFO_10, EN_INFO_10), tr(RU_INFO_2, EN_INFO_2), tr(RU_INFO_7, EN_INFO_7)};
+        final String[] levels = {tr(RU_LEVEL_10, EN_LEVEL_10), tr(RU_LEVEL_2, EN_LEVEL_2), tr(RU_LEVEL_7, EN_LEVEL_7)};
+        final int[] colors = {Color.rgb(255, 140, 0), Color.rgb(46, 160, 67), Color.RED};
+        final CheckBox[] boxes = new CheckBox[values.length];
+        final int[] selected = {values[0]};
+
+        LinearLayout list = new LinearLayout(ctx);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(pad, dp(8), pad, 0);
+
+        for (int i = 0; i < values.length; i++) {
+            final int index = i;
+
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+
+            boxes[i] = new CheckBox(ctx);
+            boxes[i].setText(labels[i]);
+            boxes[i].setChecked(i == 0);
+			boxes[i].setOnClickListener(v -> {
+                selected[0] = values[index];
+                for (int j = 0; j < boxes.length; j++) boxes[j].setChecked(j == index);
+            });
+            row.addView(boxes[i], new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView info = new TextView(ctx);
+            info.setText("\u24D8");
+            info.setTextColor(colors[i]);
+            info.setTextSize(22);
+            info.setGravity(Gravity.CENTER);
+            info.setMinWidth(dp(48));
+            info.setMinHeight(dp(48));
+            info.setContentDescription("info");
+            info.setOnClickListener(v -> showInfoDialog(labels[index], infos[index], levels[index], colors[index]));
+            row.addView(info);
+
+            list.addView(row);
+        }
+
+        TextView note = new TextView(ctx);
+        note.setText(tr(RU_NOTE, EN_NOTE));
+        note.setTextColor(Color.RED);
+        note.setPadding(0, dp(16), 0, 0);
+        list.addView(note);
+
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.addView(list);
+
+        TextView title = new TextView(ctx);
+        title.setText(tr(RU_TITLE, EN_TITLE));
+        title.setTextSize(18);
+        title.setPadding(pad, pad, pad, 0);
+
+        wrongPasswordDialog = builder
+                .setCustomTitle(title)
+                .setView(scroll)
+                .setCancelable(false)
+                .setPositiveButton(android.R.string.ok, (dialog, which) ->
+                        dpPrefs().edit().putInt("dp_yes", selected[0]).commit())
+                .create();
+        wrongPasswordDialog.show();
+        centerSecure(wrongPasswordDialog);
+    }
+
+	private void showInfoDialog(String heading, String text, String level, int color) {
+        if (infoDialog != null && infoDialog.isShowing()) return;
+
+        SpannableString message = new SpannableString(text + "\n\n" + level);
+        message.setSpan(new ForegroundColorSpan(color), message.length() - level.length(), message.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        Context ctx = builder.getContext();
+
+        LinearLayout header = new LinearLayout(ctx);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(20), dp(12), dp(8), 0);
+
+        TextView title = new TextView(ctx);
+        title.setText(heading);
+        title.setTextColor(color);
+        title.setTextSize(18);
+        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView closeBtn = new TextView(ctx);
+        closeBtn.setText("\u2715");
+        closeBtn.setTextColor(Color.RED);
+        closeBtn.setTypeface(null, android.graphics.Typeface.BOLD);
+        closeBtn.setTextSize(28);
+        closeBtn.setGravity(Gravity.CENTER);
+        closeBtn.setMinWidth(dp(48));
+        closeBtn.setMinHeight(dp(48));
+        android.util.TypedValue outValue = new android.util.TypedValue();
+        ctx.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true);
+        closeBtn.setBackgroundResource(outValue.resourceId);
+        closeBtn.setOnClickListener(v -> close(infoDialog));
+        header.addView(closeBtn);
+
+        TextView body = new TextView(ctx);
+        body.setText(message);
+        body.setTextSize(16);
+        body.setPadding(dp(20), dp(12), dp(20), dp(20));
+
+        infoDialog = builder
+                .setCustomTitle(header)
+                .setView(body)
+                .setCancelable(false)
+                .setOnDismissListener(d -> {
+                    if (wrongPasswordDialog != null && !isFinishing()) {
+                        wrongPasswordDialog.show();
+                    }
+                })
+                .create();
+
+        if (wrongPasswordDialog != null && wrongPasswordDialog.isShowing()) {
+            wrongPasswordDialog.hide();
+        }
+        infoDialog.show();
+        centerSecure(infoDialog);
+    }
+
+
+    private static String tr(String ru, String en) {
+        return "ru".equals(Locale.getDefault().getLanguage()) ? ru : en;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     /**
@@ -298,6 +482,8 @@ public class SettingsActivity extends PreferenceActivity {
 
         if (duressDialog == null && dpPrefs().getInt("dp_len", -1) == -1) {
             showDuressLengthDialog();
+        } else if (wrongPasswordDialog == null && dpPrefs().getInt("dp_yes", -1) == -1) {
+            showWrongPasswordDialog();
         }
     }
 
@@ -372,6 +558,10 @@ public class SettingsActivity extends PreferenceActivity {
             duressDialog = null;
         }
         duressPicker = null;
+        close(infoDialog);
+        infoDialog = null;
+        close(wrongPasswordDialog);
+        wrongPasswordDialog = null;
         if (setupDialog != null) {
             if (setupDialog.isShowing()) setupDialog.dismiss();
             setupDialog = null;
