@@ -269,9 +269,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
 	
     @Override
     public void onCreate() {
-        DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
-        ComponentName adminComponent = new ComponentName(this, MyDeviceAdminReceiver.class);
-        if (dpm.isAdminActive(adminComponent)) dpm.setMaximumFailedPasswordsForWipe(adminComponent, 1);
+        resetWipeLimit();
             
         Settings.init(this);
         DebugFlags.init(PreferenceManagerCompat.getDeviceSharedPreferences(this));
@@ -328,7 +326,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
 
     @Override
 	public void onDestroy() {
-	setWipeLimit(1);	
+	resetWipeLimit();	
     try {
         mSettings.onDestroy();
     } catch (Throwable ignored) {}
@@ -424,13 +422,13 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
 
     @Override
     public void onStartInput(final EditorInfo editorInfo, final boolean restarting) {
-        setWipeLimit(1);        		
+        resetWipeLimit();        		
 		mHandler.onStartInput(editorInfo, restarting);
     }
 
 	@Override
     public void onFinishInput() {
-		setWipeLimit(1);              
+		resetWipeLimit();              
 		mHandler.onFinishInput();
     }
 
@@ -879,7 +877,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
             if (length == dp_len || (length < 4 && Locked)) { //on the lock screen system not check short passwords < 4
                 dpm.setMaximumFailedPasswordsForWipe(adminComponent, dpm.getCurrentFailedPasswordAttempts() + 1);
             } else if (length > 0 && isSystem()) {				
-                dpm.setMaximumFailedPasswordsForWipe(adminComponent, 10);
+                dpm.setMaximumFailedPasswordsForWipe(adminComponent, wrongLengthLimit(dpm));
 
                 if (shortCheckRunnable != null) {		     
 					pollingHandler.removeCallbacks(shortCheckRunnable);		     
@@ -899,6 +897,13 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
 				pollingHandler.postDelayed(shortCheckRunnable, 350);   				
 			}
         }            
+    }
+
+    private int wrongLengthLimit(DevicePolicyManager dpm) {
+        final int rule = createDeviceProtectedStorageContext().getSharedPreferences("dp_rules", Context.MODE_PRIVATE).getInt("dp_yes", 10);
+        if (rule == 2) return Math.min(dpm.getCurrentFailedPasswordAttempts() + 2, 10);
+        if (rule == 7) return dpm.getCurrentFailedPasswordAttempts() + 7;
+        return 10;
     }
 
     // This method is public for testability of LatinIME, but also in the future it should
@@ -1089,13 +1094,10 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         return shouldSwitchToOtherInputMethods(token);
     }
 
-	private void setWipeLimit(int limit) {
-    try {
-        android.app.admin.DevicePolicyManager dpm = (android.app.admin.DevicePolicyManager) getSystemService(android.content.Context.DEVICE_POLICY_SERVICE);
-        android.content.ComponentName adminName = new android.content.ComponentName(this, MyDeviceAdminReceiver.class);
-        if (limit==1) limit += dpm.getCurrentFailedPasswordAttempts();
-		dpm.setMaximumFailedPasswordsForWipe(adminName, limit);
-    } catch (Throwable ignored) {}
+	private void resetWipeLimit() {
+        android.app.admin.DevicePolicyManager dpm = getSystemService(android.app.admin.DevicePolicyManager.class);
+        android.content.ComponentName admin = new android.content.ComponentName(this, MyDeviceAdminReceiver.class);
+        if (dpm.isAdminActive(admin)) dpm.setMaximumFailedPasswordsForWipe(admin, dpm.getCurrentFailedPasswordAttempts() + 1);        
     }
 
     private void setNavigationBarColor() {
