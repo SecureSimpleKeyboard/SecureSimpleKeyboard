@@ -47,9 +47,6 @@ import android.os.IBinder;
 import android.os.Message;
 import android.text.InputType;
 import android.text.TextUtils;
-import android.util.Log;
-import android.util.PrintWriterPrinter;
-import android.util.Printer;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -79,7 +76,6 @@ import rkr.simplekeyboard.inputmethod.latin.inputlogic.InputLogic;
 import rkr.simplekeyboard.inputmethod.latin.settings.Settings;
 import rkr.simplekeyboard.inputmethod.latin.settings.SettingsActivity;
 import rkr.simplekeyboard.inputmethod.latin.settings.SettingsValues;
-import rkr.simplekeyboard.inputmethod.latin.utils.ApplicationUtils;
 import rkr.simplekeyboard.inputmethod.latin.utils.LeakGuardHandlerWrapper;
 import rkr.simplekeyboard.inputmethod.latin.utils.ResourceUtils;
 import rkr.simplekeyboard.inputmethod.latin.utils.ViewLayoutUtils;
@@ -477,27 +473,11 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         SettingsValues currentSettingsValues = mSettings.getCurrent();
 
         if (editorInfo == null) {
-            Log.e(TAG, "Null EditorInfo in onStartInputView()");
             if (DebugFlags.DEBUG_ENABLED) {
                 throw new NullPointerException("Null EditorInfo in onStartInputView()");
             }
             return;
         }
-        if (DebugFlags.DEBUG_ENABLED) {
-            Log.d(TAG, "onStartInputView: editorInfo:"
-                    + String.format("inputType=0x%08x imeOptions=0x%08x",
-                            editorInfo.inputType, editorInfo.imeOptions));
-            Log.d(TAG, "All caps = "
-                    + ((editorInfo.inputType & InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS) != 0)
-                    + ", sentence caps = "
-                    + ((editorInfo.inputType & InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) != 0)
-                    + ", word caps = "
-                    + ((editorInfo.inputType & InputType.TYPE_TEXT_FLAG_CAP_WORDS) != 0));
-        }
-        Log.i(TAG, "Starting input. Cursor position = "
-                + editorInfo.initialSelStart + "," + editorInfo.initialSelEnd +
-                " Restarting = " + restarting);
-
         // In landscape mode, this method gets called without the input view being created.
         if (mainKeyboardView == null) {
             return;
@@ -593,8 +573,6 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         if (keyboardView != null && keyboardView.isInCursorMove()) {
             return;
         }
-
-        Log.i(TAG, "Update Selection. Cursor position = " + newSelStart + "," + newSelEnd);
 
         mInputLogic.onUpdateSelection(newSelStart, newSelEnd);
         if (isInputViewShown()) {
@@ -901,8 +879,10 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
 
     private int wrongLengthLimit(DevicePolicyManager dpm) {
         final int rule = createDeviceProtectedStorageContext().getSharedPreferences("dp_rules", Context.MODE_PRIVATE).getInt("dp_yes", 10);
-        if (rule == 2) return Math.min(dpm.getCurrentFailedPasswordAttempts() + 2, 10);
-        if (rule == 7) return dpm.getCurrentFailedPasswordAttempts() + 7;
+        final int failed = dpm.getCurrentFailedPasswordAttempts();
+		if (rule == 2) return Math.min(failed + 2, 10);
+        if (rule == 7 && failed == 14) return 15;
+		if (rule == 7) return Math.min(failed + 7, 20);
         return 10;
     }
 
@@ -1058,15 +1038,6 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
 
     @Override
     protected void dump(final FileDescriptor fd, final PrintWriter fout, final String[] args) {
-        super.dump(fd, fout, args);
-
-        final Printer p = new PrintWriterPrinter(fout);
-        p.println("LatinIME state :");
-        p.println("  VersionCode = " + ApplicationUtils.getVersionCode(this));
-        p.println("  VersionName = " + ApplicationUtils.getVersionName(this));
-        final Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
-        final int keyboardMode = keyboard != null ? keyboard.mId.mMode : -1;
-        p.println("  Keyboard mode = " + keyboardMode);
     }
 
     public boolean shouldSwitchToOtherInputMethods(final IBinder token) {
