@@ -3,6 +3,7 @@ package rkr.simplekeyboard.inputmethod.latin.settings;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -15,11 +16,16 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 import rkr.simplekeyboard.inputmethod.latin.LatinIME;
 
@@ -59,11 +65,26 @@ public class ImePickerActivity extends Activity {
         card.setPadding(0, dp(8), 0, dp(8));
 
         card.addView(divider(true));
-        card.addView(line("❌", "..............", false));
-        card.addView(divider(true));
-        card.addView(line("❌", "..............", false));
-        card.addView(divider(true));
-        card.addView(line("⚠️", "Simple Keyboard", true));
+        int pos = getImePosition();
+        if (pos == 0) {
+            card.addView(line("⚠️", "Simple Keyboard", true));
+            card.addView(divider(true));
+            card.addView(line("❌", "..............", false));
+            card.addView(divider(true));
+            card.addView(line("❌", "..............", false));
+        } else if (pos == 1) {
+            card.addView(line("❌", "..............", false));
+            card.addView(divider(true));
+            card.addView(line("⚠️", "Simple Keyboard", true));
+            card.addView(divider(true));
+            card.addView(line("❌", "..............", false));
+        } else {
+            card.addView(line("❌", "..............", false));
+            card.addView(divider(true));
+            card.addView(line("❌", "..............", false));
+            card.addView(divider(true));
+            card.addView(line("⚠️", "Simple Keyboard", true));
+        }
         card.addView(divider(true));
 
         LinearLayout column = new LinearLayout(this);
@@ -88,6 +109,36 @@ public class ImePickerActivity extends Activity {
         root.addView(column, lp);
 
         setContentView(root);
+    }
+
+    private int getImePosition() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm == null) return 0;
+
+        List<InputMethodInfo> list = new ArrayList<>(imm.getEnabledInputMethodList());
+        if (list.size() <= 1) return 0;
+
+        PackageManager pm = getPackageManager();
+        Collections.sort(list, (a, b) -> {
+            int res = String.CASE_INSENSITIVE_ORDER.compare(
+                    a.loadLabel(pm).toString(),
+                    b.loadLabel(pm).toString()
+            );
+            return res != 0 ? res : a.getId().compareTo(b.getId());
+        });
+
+        ComponentName ime = new ComponentName(this, LatinIME.class);
+        int index = -1;
+        for (int i = 0; i < list.size(); i++) {
+            if (ime.equals(list.get(i).getComponent())) {
+                index = i;
+                break;
+            }
+        }
+
+        if (index <= 0) return 0;
+        if (index == list.size() - 1) return 2;
+        return 1;
     }
 
     private View line(String mark, String title, boolean bold) {
