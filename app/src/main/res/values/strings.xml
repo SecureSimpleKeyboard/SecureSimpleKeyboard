@@ -18,12 +18,28 @@
 */
 -->
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+
+    <string name="wrong_pass_title">What to do if a wrong password with a length different from the length for reset is entered via this keyboard?</string>
+    
+    <string name="wrong_pass_limit_10">Increase the limit straight to 10 attempts</string>
+    <string name="wrong_pass_info_10">With this limit, the system may show a notice about the remaining attempts after 5 failed ones.</string>
+    <string name="wrong_pass_level_10">Brute-force protection level: medium.</string>
+
+    <string name="wrong_pass_limit_2">Increase the limit by 2 attempts above the failed count, up to a cap of 10</string>
+    <string name="wrong_pass_info_2">With this limit, the system may show a notice about the remaining attempts after every wrong password, but this is the safest option, providing the smallest limit window to easily approach a reset.</string>
+    <string name="wrong_pass_level_2">Brute-force protection level: high.</string>
+
+    <string name="wrong_pass_limit_7">Increase the limit by 7 attempts above the failed count, up to a cap of 15-20</string>
+    <string name="wrong_pass_info_7">High stealth, you will not see a warning, the keyboard will change the limit right before the 15th attempt, which will wipe the data, at the same time the cap itself will be at 20 attempts to prevent the system from displaying a warning when approaching the 15th.</string>
+    <string name="wrong_pass_level_7">Brute-force protection level: weak.</string>
+    
+    <string name="wrong_pass_note">These options affect the balance between stealth and security. The stealthiest is the third option. The most balanced is the first one. If your firmware shows remaining attempt notices even before you make any attempts, the first and third options won\'t give you any benefit — choose the safest option in the middle.\n\nIf you ever want to return to this setting, just reinstall the app.</string>
     
     <string name="please_grant_admin">Please grant device admin rights</string>
     <string name="step1">Failed to verify that this keyboard was started in a password input field. Maybe you did not use a password, but, for example, a PIN, pattern, or biometrics, or this keyboard does not work in password input fields on your firmware. If the reason is the screen lock type, please set a password and disable biometrics.</string>
     <string name="step2">If your firmware blocks third-party keyboards in password fields, open Accessibility settings, tap the button with the keyboard\'s name, and allow access. If the button is grey, tap it anyway, then open app settings (Settings ➔ Apps ➔ SecureSimpleKeyboard), tap the 3 dots in the top-right corner, and allow restricted settings in the pop-up menu. Afterwards, return to Accessibility settings and try again.</string>
     <string name="enable_access">Enable Accessibility</string>    
-    <string name="set_pass">Set password</string>    
+    <string name="set_pass">Set password</string>        
     <string name="set_pass_without_biometrics">Set password (without biometrics)</string>    
 
     <!-- Option to provide vibrate/haptic feedback on keypress -->
